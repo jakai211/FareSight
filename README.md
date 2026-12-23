@@ -4,7 +4,7 @@ A travel advisor’s workspace and client website. Describe a trip, compare vaca
 
 ![Illustrative tropical coastline](web/bay.webp)
 
-**Release candidate.** See [configuration, backups, deployment and release checks](RELEASE.md). The demo uses fictional inventory. No automatic bookings, card processing or supplier logins. [SPEC.md](SPEC.md) describes the broader product goals.
+**Release candidate.** See [configuration, backups, deployment and release checks](RELEASE.md). The demo uses a curated real directory with fictional travelers, illustrative advisor costs and no live inventory. No automatic bookings, card processing or supplier logins. [SPEC.md](SPEC.md) describes the broader product goals.
 
 ## Try it locally
 
@@ -79,7 +79,7 @@ The experimental seven-day outlook requires 70 daily observations through today.
 
 ## Optional AI for the trip planner
 
-The private hosted demo has a Connect AI button in the planner. Use fictional data and free-tier keys with billing disabled. The demo tests each key separately, keeps accepted keys in tab memory and sends them over HTTPS to the private worker with planner requests. Reload or disconnect to clear them. This mode relies on provider limits. The demo catalog and totals are fictional even when chat is connected. The static build has no credentials or connection dialog.
+The private hosted demo has a Connect AI button in the planner. Use fictional data and free-tier keys with billing disabled. The demo tests each key separately, keeps accepted keys in tab memory and sends them over HTTPS to the private worker with planner requests. Reload or disconnect to clear them. This mode relies on provider limits. The demo directory contains real options. Its private cost assumptions are illustrative even when chat is connected. The static build has no credentials or connection dialog.
 
 The full app uses GROQ_API_KEY first and GEMINI_API_KEY second. Each overrides the generic endpoint in its own slot. The daily allowance defaults to zero. Set MODEL_DAILY_CALLS to a positive number to enable outbound requests. A backup attempt consumes another call. Keep PRIVATE_AI=no to exclude advisor summaries and drafts. Chat sends free text, basic current trip fields and matching public records. Never enter personal documents, payment information or real client details in free-tier testing. Review provider terms before using customer data.
 
@@ -90,10 +90,20 @@ From a fresh clone on a host with Docker Compose v2, run:
     bash infra/demo.sh
     bash infra/keys.sh
 
-The second step is optional. It prompts without echo, recreates only the sandbox demo with a 30-call UTC daily allowance, and leaves keys in the container environment visible to Docker administrators. Re-run with blank keys to disable. No keys go into source files. To reach the loopback port from a PC with existing SSH access, run:
+The second step is optional. It prompts without echo, recreates only the sandbox demo with a 90-call UTC daily allowance, and leaves keys in the container environment visible to Docker administrators. Re-run with blank keys to disable. No keys go into source files. To reach the loopback port from a PC with existing SSH access, run:
 
     ssh -N -L 8111:127.0.0.1:8111 user@server
 
 Open http://127.0.0.1:8111 on that PC. Never expose the demo to public traffic. It permits role switching. To stop, run docker compose -p faresight-sandbox --profile demo down from the same clone. This retains the demo volume.
 
 For a private Sites build use python preview/build.py /tmp/preview /path/to/worker/index.js and the worker ESM starter. The worker requires the platform's authenticated visitor identity.
+
+## Advisor-led pricing and test workflow
+
+Choose **Show advisor workflow** below the homepage hero for an example family inquiry. The dashboard's Knowledge tab includes searchable official references. Real properties and activity ideas are manually curated in destinations.py. Demo imagery illustrates destinations and is not property photography. No availability has been verified.
+
+Traveler cards, comparison, portal and PDF omit supplier rates, quote totals and balances. A traveler can share a personal budget, choose email or phone and accept a proposed itinerary. The advisor contacts them outside FareSight to discuss money. Do not include price information in free text or attachments. Currency filters cannot recognize all prose or images. The browser demo permits role switching and stores test data locally. Never enter confidential data there.
+
+Demo-only package allowances cover example Northeast US flights, two occupants per room, meals, activities, transfers and a fee reserve. No rates are pulled from the linked sites. Enter actual supplier offers separately and confirm current conditions.
+
+To update an existing sandbox from a tested checkout run `python3 infra/update_demo.py`. It reuses the container's two dedicated AI variables in memory, keeps disabled AI disabled and applies a 90-call daily test cap if enabled. Ordinary Compose recreation without the script or keys can reset AI. Port 8111 remains bound to loopback.

@@ -21,6 +21,7 @@ jobs:
           python preview/build.py /tmp/preview
           node --check /tmp/preview/site.js
           node tests/worker.mjs
+          node tests/preview.mjs /tmp/preview
           bash -n infra/demo.sh && bash -n infra/keys.sh
           docker compose --profile demo config --quiet
       - name: Container smoke test

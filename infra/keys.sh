@@ -15,6 +15,6 @@ for key in "$DEMO_GROQ_API_KEY" "$DEMO_GEMINI_API_KEY"; do
   [[ -z $key || $key =~ ^[a-zA-Z0-9_.-]{15,400}$ ]] || { echo 'Invalid key format'; exit 1; }
 done
 export DEMO_GROQ_API_KEY DEMO_GEMINI_API_KEY
-export FARESIGHT_DEMO_LIMIT=30
+export FARESIGHT_DEMO_LIMIT=90
 run_demo up -d --no-build --wait --wait-timeout 120 demo
 echo 'Demo configuration updated. Re-run this script after recreating the container.'

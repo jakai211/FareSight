@@ -12,20 +12,7 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 
-def catalog():
-    # Demo fixtures only. Numbers describe a fictional reference itinerary.
-    rows = [
-        ('Bahamas', 'Coral Cove Club', 'Water park, family suites and beach access', 3600, 'resort'),
-        ('Bahamas', 'Palm House', 'Quiet beach, pool and breakfast', 2920, 'resort'),
-        ('Bahamas', 'Island Passage', 'Island cruise with a family deck and kids club', 3150, 'cruise'),
-        ('Mexico', 'Cancún Lagoon', 'Family resort with a water park', 3100, 'resort'),
-        ('Jamaica', 'Bay Gardens', 'All-inclusive beachfront resort and kids club', 3400, 'resort'),
-        ('Greece', 'Aegean Escape', 'Santorini boutique hotel with sea views', 4800, 'hotel'),
-        ('Switzerland', 'Alpine Trail', 'Lake lodge and guided hikes', 4100, 'adventure'),
-    ]
-    return [dict(destination=d, title=t, notes=n, total=p, style=s,
-                 source='Fictional sample', checked=now(), public=True, demo=True)
-            for d,t,n,p,s in rows]
+from destinations import directory as catalog, breakdown
 
 
 def words(value):
@@ -52,12 +39,23 @@ def candidates(entries, brief):
     for e in entries:
         if not e.get('public'):
             continue
-        if dest not in ('anywhere','open') and dest != e['destination'].lower():
+        if dest not in ('anywhere','open',e['destination'].lower(),e.get('area','').lower()):
             continue
         if focus and focus not in ('flexible','any') and focus != e['style'].lower():
             continue
         item = e.copy()
-        if e.get('demo'):
+        if e.get('directory'):
+            if 'couples' in e['tags'] and (brief['party']!='2' or brief.get('ages','').lower()!='adults only'):
+                continue
+            if brief.get('purpose')=='Family' and e['title']=='Canaves Oia Suites':
+                continue
+            if e['title']=='Canaves Oia Suites' and brief.get('ages','').lower()!='adults only':
+                continue
+            from store import DEMO
+            parts=breakdown(e,brief) if DEMO else {}
+            if parts:
+                item.update(total=sum(parts.values()),illustration=True)
+        elif e.get('demo'):
             item['total'] = round(e['total'] * int(brief['party'])/4 *
                                   ((date.fromisoformat(brief['end'])-date.fromisoformat(brief['start'])).days+3)/10)
         elif not all(brief.get(k) == e.get(k) for k in ('origin','party','start','end','ages')) or e.get('expires','') < now()[:10]:
@@ -66,10 +64,20 @@ def candidates(entries, brief):
         if brief.get('extras'):
             item.pop('total',None)
         results.append(item)
+    def fit(o):
+        tags=o.get('tags',[])
+        request=brief.get('preferences','').lower()
+        score=len(words(o['notes']) & words(request))
+        if brief.get('purpose')=='Romance' or re.search(r'honeymoon|romantic',request):
+            score+=20*('romance' in tags)+6*('couples' in tags)-15*(o['style']=='cruise')
+        if 'water park' in request and 'water' in tags:
+            score+=10
+        if 'family' in tags and brief.get('ages','').lower()!='adults only':
+            score+=8
+        return -score
     if brief.get('ranking')=='Lowest total':
         return sorted(results,key=lambda i:i.get('total') or 10**10)
-    return sorted(results,key=lambda i:(-len(words(i['notes']) & words(brief.get('preferences',''))),
-                                        i.get('total') or 10**10))
+    return sorted(results,key=lambda o:(fit(o),o.get('total') or 10**10))
 
 
 def model(prompt, context, trace=None):
@@ -157,6 +165,8 @@ def research(trip, state):
     from services import sources as live
     disabled=state['settings'].get('disabled',[])
     sources=live(brief,disabled)+retrieve([e for e in state['knowledge'] if e['style'].title() not in disabled],query,False)
+    selected=[e for e in state['knowledge'] if e['title'] in trip['choices'] and e['style'].title() not in disabled]
+    sources=selected+[e for e in sources if e not in selected]
     suppliers=sorted(state['suppliers'],key=lambda s:-len(words(query)&words(s['notes'])))
     lines=['Requested: '+', '.join(trip['choices']), 'Check occupancy, transfers, baggage, taxes, refund terms and insurance eligibility.',
            'Compare nearby airports and flexible dates only within traveler limits.',

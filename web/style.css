@@ -247,3 +247,14 @@ nav button:focus-visible{outline-offset:-3px}
 .dashboard .row h1{font-size:clamp(36px,4vw,52px)}
 @media(max-width:850px){.widgets{grid-template-columns:1fr}.widget h2{font-size:24px}}
 @media(max-width:530px){.dashboard .fields,.dashboard .metrics{grid-template-columns:1fr}.dashboard .metrics .panel{display:flex;align-items:center;justify-content:space-between;margin:0}.dashboard .metrics h2{margin:0}.dashboard nav{gap:16px}}
+.notice{padding:16px 19px;border-radius:16px;background:var(--pale);margin:0 0 18px;line-height:1.5}
+.notice p{margin:.4rem 0 0}
+.resultCard h3{font:normal clamp(25px,3vw,34px)/1.1 var(--font);margin:12px 0}
+.resultCard .overline{margin-top:18px}
+.resultCard small{display:inline-block;color:var(--sub);margin:0 0 14px}
+.resultCard>button{margin:4px 3px 0 0}
+.demoBar .row>div{display:flex;gap:14px;align-items:center}
+.demoBar .soft{background:var(--paper);padding:9px 16px}
+.line[hidden]{display:none}
+[data-countdown]:empty{display:none}
+@media(max-width:700px){.demoBar .row{flex-direction:column}.demoBar .row>div{width:100%;justify-content:space-between}.demoBar button.soft{padding:8px 10px}.notice{font-size:14px}}

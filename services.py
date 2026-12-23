@@ -23,11 +23,20 @@ def public_records(w):
     return [o for o in w['knowledge'] if o['public'] and o['style'].title() not in disabled]
 
 
+def contains_price(value):
+    return bool(re.search(r'[$€£]|\b(?:usd|dollars?)\b|(?:cost|price|total|rate)\s*(?:is|:)?\s*\d',str(value),re.I))
+
+
+def traveler_text(value):
+    return 'Please contact your advisor by phone or email for current pricing.' if contains_price(value) else value
+
+
 def visible(o,pricing=False):
-    keys=['destination','title','notes','style']
-    if pricing or o.get('demo'):
-        keys+=['total','demo']
-    return {k:o[k] for k in keys if k in o}
+    keys=['destination','title','notes','style','area','tags','directory']
+    result={k:traveler_text(o[k]) for k in keys if k in o}
+    if pricing and o.get('total'):
+        result['total']=o['total']
+    return result
 
 
 def valid_link(link):

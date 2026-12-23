@@ -3,6 +3,8 @@ import hashlib
 import io
 import os
 from providers import enabled
+from destinations import directory, plans
+from services import contains_price, traveler_text
 import re
 import secrets
 import smtplib
@@ -59,8 +61,11 @@ async def guard(request,forward):
         bucket=limits[request.client.host,request.url.path]
         while bucket and bucket[0]<time.time()-60:
             bucket.popleft()
-        if len(bucket)>=(6 if request.url.path in ('/api/login','/api/code','/api/verify','/api/ask','/api/upload') else 80):
-            return Response(status_code=429)
+        cap=6 if request.url.path in ('/api/login','/api/code','/api/verify','/api/ask','/api/upload') else 80
+        if DEMO and request.url.path=='/api/ask':
+            cap=30
+        if len(bucket)>=cap:
+            return Response(status_code=429,headers={'Retry-After':str(max(1,int(61-time.time()+bucket[0])))})
         bucket.append(time.time())
     metrics['requests']+=1
     try:
@@ -97,14 +102,21 @@ def view(s,w):
             result[k]=w[k]
         result.update(allSlots=w['slots'],health=overview(w),templates=w.get('templates',[]),
                       promotions=w.get('promotions',[]),categories=CATEGORIES)
-        result['trips']=[dict(t,outlooks=reports(t)) for t in w['trips']]
+        result['trips']=[dict(t,outlooks=reports(t),plans=plans(t) if DEMO else []) for t in w['trips']]
     elif email:
         for t in w['trips']:
             if t['email']==email:
                 item={k:t[k] for k in ('id','name','brief','choices','status','messages','quotes','slot','review','created')}
-                item['booking']={k:v for k,v in t['booking'].items() if k in ('itinerary','deadline','balance','confirmation','payment')}
+                item['booking']={k:traveler_text(v) for k,v in t['booking'].items() if k in ('itinerary','deadline','confirmation')}
+                item['quotes']=[dict(id=q['id'],decision=q['decision'],expires=q['expires'],details=traveler_text(q['details'])) for q in t['quotes']]
+                item['messages']=[dict(m,text=traveler_text(m['text'])) if m['sender']=='Agent' else m for m in t['messages']]
                 item['documents']=[d for d in t['documents'] if d['shared']]
                 result['trips'].append(item)
+    if not s.get('agent'):
+        for k in ('promo','intro','kicker','brand'):
+            if k in result['settings']:
+                result['settings'][k]=traveler_text(result['settings'][k])
+        result['testimonials']=[x for x in result['testimonials'] if not contains_price(x)]
     return result
 
 
@@ -121,6 +133,10 @@ def state(r:Request,response:Response):
         w=read(run,space(s))
         if w is None:
             w=fresh()
+            write(run,space(s),w)
+        if DEMO and w.get('directoryVersion')!=1:
+            w['knowledge']=directory()+[x for x in w['knowledge'] if not x.get('demo') and not x.get('directory')]
+            w['directoryVersion']=1
             write(run,space(s),w)
         result=view(s,w)
         if s.get('agent'):
@@ -182,20 +198,24 @@ def ask(r:Request,data:dict):
     with database() as run:
         s=session(run,r)
         library=[visible(e) for e in public_records(read(run,space(s)))]
-    return intake(str(data.get('text',''))[:2000],library,data.get('brief'))
+    result=intake(str(data.get('text',''))[:2000],library,data.get('brief'))
+    result['reply']=traveler_text(result['reply'])
+    return result
 
 
 def brief_data(data):
     b=data.get('brief')
     check(isinstance(b,dict),'Trip details required',422)
     b={k:str(b.get(k,''))[:1500].strip() for k in
-       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility')}
+       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact')}
     try:
         assert_dates=date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
         valid=assert_dates and 0<int(b['party'])<=200 and b['destination'] and b['origin'] and b['ages']
     except ValueError:
         valid=False
     check(valid,'Check destination, party, departure, ages and future dates',422)
+    if b['budget']:
+        check(number(b['budget'])>0,'Use a positive budget or leave it open',422)
     return b
 
 
@@ -214,7 +234,7 @@ def options(r:Request,data:dict):
         if key in unique and unique[key].get('total')!=item.get('total'):
             unique[key].pop('total',None)
         else:
-            unique[key]=visible(item,True)
+            unique[key]=visible(item,s.get('agent',False))
     return list(unique.values())
 
 
@@ -250,6 +270,11 @@ def command(r:Request,data:dict):
         email=s['email']
         t=None
         event=''
+        if agent:
+            shared={'message':['text'],'quote':['details'],'booking':['itinerary','confirmation'],
+                    'settings':['promo','intro','brand','kicker'],'entry':['title','notes'] if data.get('public') else []}
+            check(not any(contains_price(field(k)) for k in shared.get(op,[])),
+                  'Share prices by phone or email only',422)
         if op=='push':
             check(email and push_key())
             try:
@@ -266,6 +291,8 @@ def command(r:Request,data:dict):
             choices=data.get('choices',[])
             check(isinstance(choices,list) and 1<=len(choices)<=15,'Choose a trip',422)
             t=inquiry(field('name',120),contact,brief_data(data),[str(x)[:200] for x in choices],field('phone',50),field('ref',50))
+            if t['brief'].get('contact')=='Phone':
+                check(field('phone'),'Add a callback number',422)
             if field('slot'):
                 check(w['settings']['appointments'] and field('phone') and field('slot') in view(s,w)['slots'],'Select an available time and enter a phone number',409)
                 t['slot']=field('slot')
@@ -332,7 +359,15 @@ def command(r:Request,data:dict):
                 t.update(review=field('review',600),published=False)
             else:
                 check(agent)
-                if op=='toggleTask':
+                if op=='member':
+                    people=t.setdefault('people',[])
+                    check(len(people)<int(t['brief']['party']) and field('label',70) and amount('settled')<=amount('cost'),'Check party and expense amounts',422)
+                    people.append(dict(label=field('label',70),cost=amount('cost'),settled=amount('settled')))
+                elif op=='removeMember':
+                    i=data.get('index')
+                    check(type(i)==int and 0<=i<len(t.get('people',[])),'Unknown traveler',422)
+                    t['people'].pop(i)
+                elif op=='toggleTask':
                     index=data.get('index')
                     check(type(index)==int and 0<=index<len(t['tasks']),'Invalid task',422)
                     task=t['tasks'][index]
@@ -432,8 +467,8 @@ def document(r:Request,trip:str,key:str):
         c.setFont('Helvetica',12)
         y=725
         for item in [t['name'],t['brief']['destination'],t['brief']['start']+' to '+t['brief']['end'],
-                     'DEMO - fictional amounts' if DEMO else 'Subject to supplier confirmation',
-                     'USD {:,.2f}   |   Expires {}'.format(q['total'],q['expires']),'',q['details']]:
+                     'Practice itinerary' if DEMO else 'Subject to supplier confirmation',
+                     'Current pricing by phone or email only. Review by '+q['expires'],'',traveler_text(q['details'])]:
             for line in simpleSplit(item,'Helvetica',12,495) or ['']:
                 if y<48:
                     c.showPage()

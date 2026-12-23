@@ -33,7 +33,7 @@ export async function planner(request,providers){
         ]})})
       if(!response.ok)continue
       const data=JSON.parse((await response.json()).choices[0].message.content)
-      if(typeof data?.reply==='string'&&data.reply.trim())return json({provider:name,fields:fields(data),reply:data.reply.slice(0,900)})
+      if(typeof data?.reply==='string'&&data.reply.trim())return json({provider:name,fields:fields(data),reply:/[$€£]|\b(?:usd|dollars?)\b/i.test(data.reply)?'Your advisor will confirm prices by phone or email.':data.reply.slice(0,900)})
     }catch{}
   }
   return json({},503)

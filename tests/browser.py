@@ -56,6 +56,7 @@ def run(browser,width):
     button('Advisor')
     button('Open traveler demo')
     page.locator('[data-act=trip]').last.click()
+    expect(page.get_by_text("$2,300",exact=False)).to_have_count(0)
     button('Accept proposal')
     page.get_by_text('Example Family · Accepted').wait_for()
     assert not errors,errors

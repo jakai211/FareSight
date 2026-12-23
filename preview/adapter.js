@@ -5,17 +5,34 @@ const db=JSON.parse(localStorage.getItem('sample')||'null')||{
  slots:[2,5,8].map(n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10)+'T15:00'),
  settings:{brand:'FareSight',appointments:true,reviews:true,sharing:true},ledger:[],alerts:[]
 }
+if(db.directoryVersion!==1){
+ db.knowledge=[...demoRecords,...db.knowledge.filter(o=>!o.demo&&!o.directory)]
+ db.directoryVersion=1
+}
 db.templates??=[]
 db.promotions??=[]
 db.settings.uploads=false
 const available=()=>db.knowledge.filter(o=>o.public&&!(db.settings.disabled||[]).some(k=>k.toLowerCase()===o.style.toLowerCase()))
 function view(){
  localStorage.setItem('sample',JSON.stringify(db))
- return structuredClone({...db,preview:true,demo:true,email:db.agent?'advisor@example.test':db.client?'guest@example.test':'',agent:!!db.agent,
+ const current=structuredClone({...db,preview:true,demo:true,email:db.agent?'advisor@example.test':db.client?'guest@example.test':'',agent:!!db.agent,
  library:available(),favorites:db.saved||[],allSlots:db.slots,slots:db.slots.filter(x=>x>clock()&&!db.trips.some(t=>t.slot===x)),testimonials:db.trips.filter(x=>x.published).map(x=>x.review),trips:db.agent||db.client?db.trips:[]})
+ if(!db.agent){
+   current.library=current.library.map(publicIdea)
+   for(const k of ['suppliers','knowledge','ledger','promotions','templates','alerts'])delete current[k]
+   current.trips=current.trips.map(t=>({
+    id:t.id,name:t.name,brief:t.brief,slot:t.slot,choices:t.choices,status:t.status,review:t.review,created:t.created,
+    messages:t.messages,documents:[],booking:{itinerary:t.booking.itinerary,deadline:t.booking.deadline,confirmation:t.booking.confirmation},
+    quotes:t.quotes.map(({id,decision,details,expires})=>({id,decision,details,expires}))
+   }))
+ }
+ return current
+}
+function publicIdea({destination,area,title,style,notes,tags,directory}){
+ return {destination,area,title,style,notes,tags,directory}
 }
 function summary(t){
- const entries=db.knowledge.filter(o=>o.destination.toLowerCase()===t.brief.destination.toLowerCase())
+ const entries=db.knowledge.filter(o=>t.choices.includes(o.title))
  return {summary:'Review '+t.choices.join(', ')+'. Check occupancy, taxes, transport, meal plans and cancellation fees. Suppliers: '+db.suppliers.map(s=>s.title).join(', '),sources:entries,checked:clock()}
 }
 async function demo(path,d={}){
@@ -41,9 +58,14 @@ async function demo(path,d={}){
  }
  if(path==='options'){
   const b=d.brief,n=(Date.parse(b.end)-Date.parse(b.start))/86400000
-  if(n<=0||+b.party<1||b.start<clockDay())throw Error('Check dates and travelers.')
-  const items=available().filter(x=>(b.destination.toLowerCase().replace(/^the /,'')===x.destination.toLowerCase()||b.destination.toLowerCase()==='anywhere')&&(b.style==='Flexible'||b.style.toLowerCase()===x.style.toLowerCase())).map(x=>({...x,total:b.extras||!x.demo?null:Math.round(x.total*b.party*(n+3)/40)}))
-  return b.ranking==='Lowest total'?items.sort((a,b)=>(a.total||Infinity)-(b.total||Infinity)):items
+  if(!(n>0)||!Number.isInteger(+b.party)||+b.party<1||+b.party>200||b.start<clockDay()||(b.budget&&!(+b.budget>0)))throw Error('Check dates and travelers.')
+  return available().filter(x=>{
+   const dest=b.destination.toLowerCase().replace(/^the /,'')
+   if(!['anywhere','open',x.destination.toLowerCase(),x.area?.toLowerCase()].includes(dest))return false
+   if(x.tags?.includes('couples')&&(+b.party!==2||b.ages.toLowerCase()!=='adults only'))return false
+   if(x.title==='Canaves Oia Suites'&&b.ages.toLowerCase()!=='adults only')return false
+   return b.style==='Flexible'||b.style.toLowerCase()===x.style.toLowerCase()
+  }).map(publicIdea)
  }
  if(path!=='do')return view()
  const now=clock(),t=db.trips.find(x=>x.id===d.id)
@@ -54,6 +76,7 @@ async function demo(path,d={}){
  const id=crypto.randomUUID()
  const lead={...d,id,created:now,status:'New inquiry',offers:[],quotes:[],timeline:[{time:now,event:'Inquiry created'}],messages:[],documents:[],observations:[],tasks:[],booking:{},research:'Sample report'}
  lead.report=summary(lead)
+ lead.plans=db.knowledge.filter(x=>x.directory&&d.choices.includes(x.title)).map(x=>({title:x.title,parts:sampleParts(x,d.brief)||{},source:x.source}))
  db.trips.unshift(lead)
  db.alerts.unshift({trip:id,event:'New inquiry',time:now});break}
  case 'favorite':db.saved=db.saved||[];db.saved.includes(d.title)?db.saved.splice(db.saved.indexOf(d.title),1):db.saved.push(d.title);break
@@ -71,13 +94,20 @@ async function demo(path,d={}){
    const prev=t.observations.filter(o=>o.basis===d.basis).at(-1)
    if(prev&&d.terms&&prev.terms!==d.terms)throw Error('Terms changed. Use another reference.')
    t.observations.push({...d,terms:d.terms||prev?.terms||'',total:+d.total,time:now})
-   if(prev&&prev.total>d.total&&prev.total-d.total>=Number(t.booking.threshold||0))db.alerts.unshift({trip:t.id,event:'Review price drop',time:now})
+   if(!['Canceled','Completed','Traveling'].includes(t.status)&&(t.status!=='Booked'||t.booking.cancel>clockDay())&&
+    ((prev&&prev.total>d.total&&prev.total-d.total>=Number(t.booking.threshold||0))||(+t.booking.target>0&&+d.total<=+t.booking.target)))db.alerts.unshift({trip:t.id,event:'Review price drop',time:now})
    break}
  case 'quote':if(!+d.total||d.expires<clockDay())throw Error('Check total and expiry.');t.quotes.push({...d,id:crypto.randomUUID(),decision:'Pending',time:now});t.status='Quote ready';break
- case 'decision':t.status=t.quotes.at(-1).decision=d.value;break
+ case 'decision':{
+   const q=t.quotes.at(-1)
+   if(!q||d.quote!==q.id||q.expires<clockDay()||t.status!=='Quote ready')throw Error('Proposal no longer current.')
+   t.status=q.decision=d.value;break
+ }
  case 'draft':t.draft=d.text;break
  case 'message':if(db.agent)t.draft='';t.messages.push({sender:db.agent?'Advisor':'Traveler',text:d.text,time:now});break
  case 'booking':if(d.status==='Booked'&&!d.confirmation)throw Error('Enter a fictional confirmation.');t.booking={...d,payment:''};t.status=d.status;break
+ case 'member':(t.people??=[]).push({label:d.label,cost:+d.cost,settled:+d.settled});break
+ case 'removeMember':t.people.splice(d.index,1);break
  case 'task':t.tasks.push(d);break
  case 'toggleTask':t.tasks[d.index].done=!t.tasks[d.index].done;break
  case 'publish':t.published=!t.published;break

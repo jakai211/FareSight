@@ -21,6 +21,14 @@ BRIEF=dict(destination='Bahamas',origin='Newark',party='4',ages='8,11',
 
 class Workflow(unittest.TestCase):
     def setUp(self):
+        import store
+        from unittest.mock import patch
+        from pathlib import Path
+        work=tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        patcher=patch.object(store,'ROOT',Path(work.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         app.limits.clear()
         self.c=TestClient(app.app,headers={'Origin':'http://testserver','X-FareSight':'1'})
         self.initial=self.get()
@@ -37,7 +45,7 @@ class Workflow(unittest.TestCase):
         return self.post('do',expected,op=op,**kw)
 
     def lead(self,expected=200,**kw):
-        return self.send('inquiry',expected,brief=BRIEF,choices=['Coral Cove Club','Palm House'],name='Example',
+        return self.send('inquiry',expected,brief=BRIEF,choices=['The Royal at Atlantis','Grand Hyatt Baha Mar'],name='Example',
                          email='guest@example.test',consent=True,phone='555',**kw)
 
     def role(self,role):
@@ -47,18 +55,23 @@ class Workflow(unittest.TestCase):
         parsed=self.post('ask',text='I want to go to the Bahamas with my family of four')
         self.assertEqual(parsed['fields'],dict(destination='Bahamas',party='4'))
         options=self.post('options',brief=BRIEF)
-        self.assertEqual(options[0]['total'],3600)
+        self.assertTrue(options)
+        self.assertTrue(all('total' not in x and 'nightly' not in x for x in options))
         self.assertEqual(self.lead()['trips'],[])
         for _ in range(5):
             jobs.process()
         t=self.role('agent')['trips'][0]
         self.assertEqual(t['research'],'Ready')
+        self.assertEqual(len(t['plans']),2)
+        self.assertGreater(t['plans'][0]['parts']['Lodging'],0)
         key=t['id']
         self.send('offer',id=key,supplier='Secret Co',price=2000,fees=200)
         t=self.send('quote',id=key,total=2300,details='Package',expires=BRIEF['start'])['trips'][0]
         q=t['quotes'][0]['id']
         traveler=self.role('client')
         self.assertNotIn('Secret Co',str(traveler))
+        self.assertNotIn('total',traveler['trips'][0]['quotes'][0])
+        self.assertNotIn('plans',traveler['trips'][0])
         self.assertNotIn('report',traveler['trips'][0])
         self.send('offer',403,id=key)
         self.send('message',id=key,text='Thanks!')
@@ -195,7 +208,7 @@ class Workflow(unittest.TestCase):
         self.send('observe',id=key,basis='X',total=2500)
         jobs.schedule()
         self.assertTrue(any('drop' in a['event'] for a in self.get()['alerts']))
-        self.assertEqual(self.role('client')['trips'][0]['booking']['payment'],'https://example.test/pay')
+        self.assertNotIn('payment',self.role('client')['trips'][0]['booking'])
 
     def test_backup_recovery(self):
         from unittest.mock import patch
@@ -281,3 +294,45 @@ class Workflow(unittest.TestCase):
             self.assertEqual(result['provider'],'')
             self.assertEqual(result['fields']['party'],'4')
             post.assert_not_called()
+
+    def test_directory_and_honeymoon(self):
+        brief=dict(BRIEF,party='2',ages='Adults only',style='Flexible',preferences='Quiet honeymoon',purpose='Romance')
+        options=self.post('options',brief=brief)
+        self.assertIn('romance',options[0]['tags'])
+        self.assertNotEqual(options[0]['style'],'cruise')
+        self.assertGreaterEqual(len(options),4)
+        self.assertTrue(all('source' not in x and 'total' not in x for x in options))
+        self.assertTrue(all('couples' not in x['tags'] for x in self.post('options',brief=BRIEF)))
+        self.post('options',422,brief=dict(BRIEF,budget='0'))
+        self.assertTrue(self.post('options',brief=dict(brief,destination='Greece',style='Hotel')))
+        self.assertFalse(self.post('options',brief=dict(brief,destination='Mars')))
+
+    def test_amounts_stay_with_advisor(self):
+        self.lead()
+        key=self.role('agent')['trips'][0]['id']
+        self.send('message',422,id=key,text='The fare is $2,500')
+        self.send('quote',422,id=key,total=2499,expires=BRIEF['start'],details='USD 2499')
+        self.send('quote',id=key,total=2499,expires=BRIEF['start'],details='Beach hotel')
+        self.send('member',422,id=key,label='Alex',cost=900,settled=901)
+        self.send('member',id=key,label='Alex',cost=900,settled=800)
+        self.send('booking',id=key,status='Booked',confirmation='TEST',balance=340,paid=2000)
+        self.assertEqual(self.get()['trips'][0]['people'][0]['settled'],800)
+        self.assertEqual(self.get()['trips'][0]['quotes'][0]['total'],2499)
+        t=self.role('client')['trips'][0]
+        self.assertNotIn('people',t)
+        self.assertNotIn('balance',t['booking'])
+        self.assertNotIn('paid',t['booking'])
+        self.assertNotIn('total',t['quotes'][0])
+        self.send('member',403,id=key,label='Guest')
+        self.role('agent')
+        self.assertFalse(self.send('removeMember',id=key,index=0)['trips'][0]['people'])
+
+    def test_demo_chat_burst(self):
+        from unittest.mock import patch
+        with patch('app.intake',return_value=dict(fields={},reply='Which dates?')):
+            for i in range(30):
+                self.post('ask',text='Bahamas')
+            r=self.c.post('/api/ask',json={'text':'Again'})
+            self.assertEqual(r.status_code,429)
+            self.assertTrue(0<int(r.headers['Retry-After'])<=61)
+            self.assertTrue(self.post('options',brief=BRIEF))

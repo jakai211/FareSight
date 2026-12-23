@@ -5,7 +5,7 @@ This is a release candidate. Keep real clients out of the demo. A passing test r
 ## Three environments
 
 - Private portfolio preview. Build with `python preview/build.py /tmp/preview` and serve that directory as a static site at the origin root. It reuses the real UI and a separate browser-local adapter. Only fictional records belong here. Role switching is a simulation. Reset via Account. No back-end mail, push, OCR, payments, authentication or live research.
-- Docker demo. The README commands run the full server with per-browser demo workspaces, a fictional catalog and simulated identities. Each session lasts up to 12 hours. Use the sample flow and switch roles in the same browser.
+- Docker demo. The README commands run the full server with per-browser demo workspaces, a sample directory of real options and simulated identities. Each session lasts up to 12 hours. Use the sample flow and switch roles in the same browser.
 - Agency service. Set MODE=private, a separate volume and a dedicated database. Root paths are required. One worker and process per deployment. JSON records support SQLite or PostgreSQL. Configure production integrations only in the server’s protected environment.
 
 ## Configuration and launch
