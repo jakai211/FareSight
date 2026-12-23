@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 PROJECT = 'faresight-sandbox'
@@ -30,6 +31,16 @@ def main():
     for name in ['GROQ_API_KEY','GEMINI_API_KEY']:
         env['DEMO_'+name]=current.get(name,'')
     env['FARESIGHT_DEMO_LIMIT']='90' if current.get('MODEL_DAILY_CALLS','0')!='0' else '0'
+    env['DEMO_SERPAPI_KEY']=current.get('SERPAPI_KEY','')
+    env['DEMO_FLIGHT_CALLS']=current.get('FLIGHT_MONTHLY_CALLS','0')
+    if '--flights' in sys.argv:
+        from getpass import getpass
+        import re
+        key=getpass('Free-tier SerpApi key (hidden, blank disables search): ').strip()
+        if key and not re.fullmatch('[A-Za-z0-9_-]{20,150}',key):
+            raise SystemExit('Unexpected key format')
+        env['DEMO_SERPAPI_KEY']=key
+        env['DEMO_FLIGHT_CALLS']='60' if key else '0'
     def compose(*args):
         subprocess.run(COMPOSE+list(args),check=True,env=env)
     def start():

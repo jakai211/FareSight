@@ -3,6 +3,7 @@ import hashlib
 import io
 import os
 from providers import enabled
+import flights
 from destinations import directory, plans
 from services import contains_price, traveler_text
 import re
@@ -134,9 +135,9 @@ def state(r:Request,response:Response):
         if w is None:
             w=fresh()
             write(run,space(s),w)
-        if DEMO and w.get('directoryVersion')!=1:
+        if w.get('directoryVersion')!=2 and (DEMO or not w['knowledge']):
             w['knowledge']=directory()+[x for x in w['knowledge'] if not x.get('demo') and not x.get('directory')]
-            w['directoryVersion']=1
+            w['directoryVersion']=2
             write(run,space(s),w)
         result=view(s,w)
         if s.get('agent'):
@@ -238,6 +239,19 @@ def options(r:Request,data:dict):
     return list(unique.values())
 
 
+@app.post('/api/routes')
+def routes(r:Request,data:dict):
+    b=brief_data(data)
+    with database() as run:
+        s=session(run,r)
+        w=read(run,space(s))
+    alternatives=flights.choices(b,public_records(w),w['settings'].get('disabled',[]))
+    snapshot=uid()
+    with database() as run:
+        write(run,'routes:'+s['space'],dict(id=snapshot,brief=b,results=alternatives,until=time.time()+1800))
+    return dict(flights.public(alternatives),snapshot=snapshot)
+
+
 def find_trip(w,s,key):
     t=next((trip for trip in w['trips'] if trip['id']==key),None)
     check(t and (s['agent'] or (s['email'] and s['email']==t['email'])))
@@ -291,6 +305,11 @@ def command(r:Request,data:dict):
             choices=data.get('choices',[])
             check(isinstance(choices,list) and 1<=len(choices)<=15,'Choose a trip',422)
             t=inquiry(field('name',120),contact,brief_data(data),[str(x)[:200] for x in choices],field('phone',50),field('ref',50))
+            search=read(run,'routes:'+s['space']) if field('snapshot') else None
+            if search and search['id']==field('snapshot') and search['until']>time.time() and all(
+                    search['brief'][k]==t['brief'][k] for k in ('party','budget','ages','start','end','extras')):
+                t['flights']=search['results']
+                t['originalDestination']=search['brief']['destination']
             if t['brief'].get('contact')=='Phone':
                 check(field('phone'),'Add a callback number',422)
             if field('slot'):

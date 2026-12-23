@@ -79,7 +79,14 @@ class Workflow(unittest.TestCase):
         self.send('decision',id=key,value='Accepted',quote=q)
         self.send('decision',409,id=key,value='Declined',quote=q)
         link='/api/file/'+key+'/'+q
-        self.assertTrue(self.c.get(link).content.startswith(b'%PDF'))
+        from pypdf import PdfReader
+        from io import BytesIO
+        pdf=self.c.get(link).content
+        self.assertTrue(pdf.startswith(b'%PDF'))
+        summary=PdfReader(BytesIO(pdf)).pages[0].extract_text()
+        self.assertNotIn('2,300',summary)
+        self.assertNotIn('2300',summary)
+        self.assertIn('phone or email',summary)
         self.role('agent')
         self.send('booking',422,id=key,status='Booked')
         self.send('booking',id=key,status='Booked',confirmation='ABC',cancel=BRIEF['start'],notes='private',itinerary='Boat trip')
@@ -336,3 +343,44 @@ class Workflow(unittest.TestCase):
             self.assertEqual(r.status_code,429)
             self.assertTrue(0<int(r.headers['Retry-After'])<=61)
             self.assertTrue(self.post('options',brief=BRIEF))
+
+    def test_budget_routes(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ,SERPAPI_KEY=''):
+            self.assertEqual(self.post('routes',brief=BRIEF)['mode'],'off')
+            low=self.post('routes',brief=dict(BRIEF,budget='1500'))
+            self.assertFalse(low['items'])
+            b=dict(BRIEF,budget='6000')
+            routes=self.post('routes',brief=b)
+            self.assertEqual(routes['airports'],['EWR','JFK','LGA'])
+            self.assertEqual(routes['items'][0]['origin'],'JFK')
+            self.assertTrue(all('parts' not in item and item['destination']!='Bahamas' for item in routes['items']))
+            self.assertNotIn('requested',routes)
+            self.send('inquiry',name='Test',consent=True,email='guest@example.test',choices=['The Royal at Atlantis'],brief=b,snapshot=routes['snapshot'])
+            private=self.role('agent')['trips'][0]['flights']
+            self.assertTrue(any(row['title']=='Margaritaville Beach Resort Nassau' for row in private['requested']))
+            self.assertTrue(all(sum(row['parts'].values())<=6000 for row in private['items']))
+            self.assertNotIn('flights',self.role('client')['trips'][0])
+
+    def test_indicative_air_search(self):
+        from unittest.mock import patch,Mock
+        import flights
+        b=dict(BRIEF,budget='8000')
+        response=Mock()
+        row=dict(start_date=b['start'],end_date=b['end'],destination_airport={'code':'MCO'},flight_price=90,number_of_stops=0)
+        response.json.return_value={'destinations':[row,dict(row,flight_price=10,start_date='2020-02-02')]}
+        with patch.dict(os.environ,SERPAPI_KEY='test',FLIGHT_MONTHLY_CALLS='2'),patch.object(flights.httpx,'get',return_value=response) as get:
+            self.post('routes',brief=BRIEF)
+            get.assert_not_called()
+            result=self.post('routes',brief=b)
+            self.assertEqual(result['mode'],'indicative')
+            self.assertTrue(result['partial'])
+            self.assertNotIn('test',str(result))
+            self.assertTrue(result['items'])
+            self.assertTrue(all(o['arrival']=='MCO' for o in result['items']))
+            self.post('routes',brief=b)
+            self.assertEqual(get.call_count,2)
+            params=get.call_args.kwargs['params']
+            self.assertEqual(params['adults'],1)
+            self.assertFalse(set(params)&{'email','preferences','budget','ages'})
+            self.assertEqual(flights.explore('EWR',b),[['MCO',90,0]])

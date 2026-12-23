@@ -5,9 +5,9 @@ const db=JSON.parse(localStorage.getItem('sample')||'null')||{
  slots:[2,5,8].map(n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10)+'T15:00'),
  settings:{brand:'FareSight',appointments:true,reviews:true,sharing:true},ledger:[],alerts:[]
 }
-if(db.directoryVersion!==1){
+if(db.directoryVersion!==2){
  db.knowledge=[...demoRecords,...db.knowledge.filter(o=>!o.demo&&!o.directory)]
- db.directoryVersion=1
+ db.directoryVersion=2
 }
 db.templates??=[]
 db.promotions??=[]
@@ -18,6 +18,7 @@ function view(){
  const current=structuredClone({...db,preview:true,demo:true,email:db.agent?'advisor@example.test':db.client?'guest@example.test':'',agent:!!db.agent,
  library:available(),favorites:db.saved||[],allSlots:db.slots,slots:db.slots.filter(x=>x>clock()&&!db.trips.some(t=>t.slot===x)),testimonials:db.trips.filter(x=>x.published).map(x=>x.review),trips:db.agent||db.client?db.trips:[]})
  if(!db.agent){
+   delete current.routeSearch
    current.library=current.library.map(publicIdea)
    for(const k of ['suppliers','knowledge','ledger','promotions','templates','alerts'])delete current[k]
    current.trips=current.trips.map(t=>({
@@ -56,6 +57,11 @@ async function demo(path,d={}){
   if(style)fields.style=style
   return {fields,reply:'Check the details below. This preview uses sample vacations. Try the Bahamas, Jamaica, Greece, Mexico or Switzerland.'}
  }
+ if(path==='routes'){
+   const result=previewFlights(d.brief)
+   db.routeSearch={...result,snapshot:crypto.randomUUID(),original:d.brief.destination}
+   return {mode:result.mode,airports:result.airports,snapshot:db.routeSearch.snapshot,items:result.items.map(({parts,...item})=>item)}
+ }
  if(path==='options'){
   const b=d.brief,n=(Date.parse(b.end)-Date.parse(b.start))/86400000
   if(!(n>0)||!Number.isInteger(+b.party)||+b.party<1||+b.party>200||b.start<clockDay()||(b.budget&&!(+b.budget>0)))throw Error('Check dates and travelers.')
@@ -75,6 +81,10 @@ async function demo(path,d={}){
  if(d.slot&&(!d.phone||!view().slots.includes(d.slot)))throw Error('Select an available time and enter a fictional phone number.')
  const id=crypto.randomUUID()
  const lead={...d,id,created:now,status:'New inquiry',offers:[],quotes:[],timeline:[{time:now,event:'Inquiry created'}],messages:[],documents:[],observations:[],tasks:[],booking:{},research:'Sample report'}
+ if(d.snapshot&&db.routeSearch?.snapshot===d.snapshot){
+   lead.flights=db.routeSearch
+   lead.originalDestination=db.routeSearch.original
+ }
  lead.report=summary(lead)
  lead.plans=db.knowledge.filter(x=>x.directory&&d.choices.includes(x.title)).map(x=>({title:x.title,parts:sampleParts(x,d.brief)||{},source:x.source}))
  db.trips.unshift(lead)
@@ -120,3 +130,30 @@ async function demo(path,d={}){
  return view()
 }
 
+function previewFlights(b){
+ const {areas,offsets,arrivals}=flightData
+ const from=b.origin.toLowerCase().trim(),code=from.toUpperCase()
+ const area=Object.entries(areas).find(([k,v])=>k.toLowerCase()===from||v.includes(code)||(['nyc','queens','brooklyn'].includes(from)&&k==='New York'))
+ const airports=area?(area[1].includes(code)?[code,...area[1].filter(x=>x!==code)]:area[1]):[]
+ const items=[],requested=[],target=b.destination.toLowerCase().replace(/^the /,'')
+ for(const origin of airports){
+   if(offsets[origin]===undefined)continue
+   for(const [arrival,destination] of Object.entries(arrivals)){
+     if(airports.includes(arrival)||arrival==='HND')continue
+     for(const o of available()){
+       if(!o.directory||o.destination!==destination||!['hotel','resort'].includes(o.style))continue
+       if(['JTR','CFU'].includes(arrival)&&o.area!==(arrival==='JTR'?'Santorini':'Corfu'))continue
+       if(b.style!=='Flexible'&&b.style.toLowerCase()!==o.style)continue
+       if(o.tags.includes('couples')&&(+b.party!==2||b.ages.toLowerCase()!=='adults only'))continue
+       if(arrival==='JTR'&&b.ages.toLowerCase()!=='adults only')continue
+       const parts=sampleParts(o,b,o.air+offsets[origin])
+       const match=[destination.toLowerCase(),o.area.toLowerCase()].includes(target)
+       if(!parts||!match&&Object.values(parts).reduce((a,b)=>a+b,0)>+b.budget)continue
+       ;(match?requested:items).push({origin,arrival,destination,title:o.title,style:o.style,tags:o.tags,parts})
+     }
+   }
+ }
+ items.sort((a,b)=>a.parts.Airfare-b.parts.Airfare||Object.values(a.parts).reduce((x,y)=>x+y,0)-Object.values(b.parts).reduce((x,y)=>x+y,0))
+ requested.sort((a,b)=>a.parts.Airfare-b.parts.Airfare)
+ return {mode:'sample',airports,items,requested}
+}

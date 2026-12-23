@@ -131,6 +131,9 @@ def schedule():
                 run('DELETE FROM records WHERE id=?',key)
                 if DEMO:
                     run('DELETE FROM records WHERE id=?','workspace:'+session['space'])
+        for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'routes:%' OR id LIKE 'air:%'").fetchall():
+            if json.loads(raw)['until']<time.time():
+                run('DELETE FROM records WHERE id=?',key)
         live=set()
         for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'workspace:%'").fetchall():
             for trip in json.loads(raw)['trips']:

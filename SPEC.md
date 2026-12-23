@@ -8,8 +8,8 @@ Make it easier for a traveler to explain the vacation they want, get realistic s
 - A full-page vacation conversation that can shrink to a persistent bottom-right popup, preserving state between page changes. On mobile the popup opens into a full-screen overlay.
 - Prefer **destination-specific** conversations (for example, Bahamas, first week of November, family of four); support open discovery, known properties, cruises, and existing quotes without forcing a budget.
 - Collect the *necessary* details before presenting tailored recommendations: destination, specific dates/year, adults and children/ages when pricing requires it, departure location and relevant preferences. Ask only for missing information; do not invent details.
-- Suggest specific hotels, cruises, attractions, and customizable package options through visual cards plus chat. Show only an **estimated vacation total**, clearly distinguished from a supplier-confirmed quote and backed by identified sources. Do not fabricate availability or costs.
-- Do not push alternative destinations unless requested or the original trip is impractical; explain the reason when alternatives are offered.
+- Suggest specific hotels, cruises, attractions, and customizable package options through visual cards plus chat. Keep prices, package costs and balances private to the advisor. Travelers may enter a budget. Share pricing by phone or email only. Do not fabricate availability or costs.
+- Only show flight-first alternative destinations when given a budget. Rank by party airfare after checking the rest of the stay fits. Preserve the original request.
 - Accept vacation screenshots, supplied quotes and URLs; validate and safely process external content.
 - Travel-related questions, account-optional exploration, favorites, shareable public options without leaking private chat, and multiple quote requests.
 - Client accounts with messaging, quote approval/decline, quote/booking status, itinerary and document access, scheduled calls, opt-in traveler detail reuse, reminders, review requests and referral links.

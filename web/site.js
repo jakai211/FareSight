@@ -92,13 +92,19 @@ const places=[
  ['Switzerland','Lakeside trails in the Alps','Adventure','Fall','p3'],
  ['Mexico','A quiet stretch of coast','Resort','Winter','b2'],
  ['Bahamas','Island hopping by sea','Cruise','Summer','p1']]
-const art=(dest,style)=>`<div class="photo ${places.find(p=>p[0]===dest&&p[2].toLowerCase()===style.toLowerCase())?.[4]||'b3'}"></div>`
+function art(dest,style,title=''){
+ const indexes={Bahamas:0,Greece:3,Jamaica:4,Mexico:5,Switzerland:6,Japan:7,Hawaii:8,Orlando:9,Miami:10,'Myrtle Beach':11,'Puerto Rico':12}
+ const matches=[['The Royal',16],['The Cove',16],['Margaritaville',1],['Baha Mar',17],['SLS',15],['Rosewood',18],['Sandals Bahamas',18],['Disney Cruise',2],['Royal Caribbean',14],['Ikos',13],['Ocean Club',15]]
+ const i=matches.find(([key])=>title.startsWith(key))?.[1]??(style?.toLowerCase()==='cruise'?19:indexes[dest])
+ if(i===undefined)return photo(style)
+ return `<div class="photo actual" role="img" aria-label="${esc(dest)} destination photo" style="background-position:${(i%5)*25}% ${Math.floor(i/5)*100/3}%"></div>`
+}
 function browse(){
   const chosen=getSetting('featured','Bahamas')
   const list=places.map((p,i)=>[...p,i]).sort((a,b)=>Number(b[0]===chosen)-Number(a[0]===chosen))
   return list.filter(p=>enabled(p[2])).map(([dest,copy,type,season,cls,i])=>{
     return `<article class="postcard" data-name="${dest}" data-type="${type}" data-season="${season}">
-    ${btn(`<div class="photo ${cls}"></div><span class="type">${type}</span><div class="caption"><span>${esc(dest)}<small>${copy}</small></span>${icon('arrow')}</div>`,'place','cover',i)}
+    ${btn(`${art(dest,type)}<span class="type">${type}</span><div class="caption"><span>${esc(dest)}<small>${copy}</small></span>${icon('arrow')}</div>`,'place','cover',i)}
     </article>`
   }).join('')
 }
@@ -144,7 +150,7 @@ function sampleBrief(){
 function compare(){
  const picked=draft.results.filter(o=>draft.choices.includes(o.title))
  return `<section class="wrap dashboard">${btn('← Trip options','expand','soft')}<h1>Compare vacations</h1>
- <div class="compare">${picked.map(o=>`<article class="panel">${art(o.destination,o.style)}<h2>${esc(o.title)}</h2><b>${esc(o.why||o.area)}</b><p>${esc(o.destination)} · ${esc(o.style)}</p><p>${esc(o.notes)}</p>${btn('Details','detail','soft',draft.results.indexOf(o))}</article>`).join('')}</div>
+ <div class="compare">${picked.map(o=>`<article class="panel">${art(o.destination,o.style,o.title)}<h2>${esc(o.title)}</h2><b>${esc(o.why||o.area)}</b><p>${esc(o.destination)} · ${esc(o.style)}</p>${story(o)}${btn('Details','detail','soft',draft.results.indexOf(o))}</article>`).join('')}</div>
  ${picked.length?btn('Request quotes ('+picked.length+')','request','primary'):''}</section>`
 }
 const purposes=['Open','Romance','Family','Adventure','Relaxation','City break']
@@ -154,11 +160,12 @@ const tripThemes={
  luxury:['','Luxury stay'],mountains:['Adventure','Mountain setting'],adventure:['Adventure','Outdoor activities'],
  city:['City break','City location'],inclusive:['','Inclusive plan'],views:['','Scenic views'],parks:['Family','Theme parks']
 }
-function sampleParts(x,b){
+function sampleParts(x,b,air=null){
  const n=(Date.parse(b.end)-Date.parse(b.start))/86400000,p=+b.party
- if(!x.nightly||b.extras||p>6||n>21||!/^(ewr|newark|jfk|new york|nyc|lga|philadelphia|phl|boston|bos)$/i.test(b.origin.trim()))return null
- const stay=n*Math.ceil(p/2)*x.nightly
- return {Airfare:p*x.air,Lodging:stay,Meals:x.tags.includes('inclusive')?0:65*p*n,Transfers:65*p,Activities:35*p*n,'Tax and fee reserve':Math.round(stay*.15)}
+ if(!x.nightly||b.extras||p>6||n>21||air===null&&!/^(ewr|newark|jfk|new york|nyc|lga|philadelphia|phl|boston|bos)$/i.test(b.origin.trim()))return null
+ const children=b.ages.split(/,|and/).filter(v=>/^\d+$/.test(v.trim())).length
+ const stay=n*Math.max(Math.ceil(p/4),Math.ceil((p-children)/2))*x.nightly
+ return {Airfare:p*(air??x.air),Lodging:stay,Meals:x.tags.includes('inclusive')?0:65*p*n,Transfers:65*p,Activities:35*p*n,'Tax and fee reserve':Math.round(stay*.15)}
 }
 function ranked(items,b){
  const goal=b.purpose||'Open',q=b.preferences?.toLowerCase()||''
@@ -232,10 +239,11 @@ function dateAndParty(text,b){
 }
 function costCards(t){
  return (t.plans||[]).map(p=>{
-  const rows=Object.entries(p.parts)
-  return group(esc(p.title)+' · planning costs',source(p.source)+(rows.length?
+  const matched=t.flights?.requested?.find(o=>o.title===p.title)||t.flights?.items?.find(o=>o.title===p.title&&o.origin===t.brief.origin)
+  const rows=Object.entries(matched?.parts||p.parts)
+  return group(esc(p.title)+' · planning costs',source(p.source)+(matched?empty(esc(matched.origin+' → '+matched.arrival)):'')+(rows.length?
     rows.map(([k,v])=>`<div class="line">${esc(k)}<b>${cash(v)}</b></div>`).join('')+
-    `<h3>${cash(rows.reduce((sum,[,v])=>sum+v,0))} sample total</h3><small>Illustrative USD allowances for two guests per room. Confirm occupancy, fees, flights, tickets and optional protection before quoting.</small>`:
+    `<h3>${cash(rows.reduce((sum,[,v])=>sum+v,0))} sample total</h3><small>Illustrative USD allowances for up to two adults and four guests per room. Confirm occupancy, fees, flights, tickets and optional protection before quoting.</small>`:
     empty('Request a current supplier price and check the inclusions.')))
  }).join('')
 }
@@ -315,16 +323,17 @@ function options(){
   return `<div class="row"><h2>Trip options</h2>${btn('Edit details','edit','soft')}</div>
     <div class="notice"><b>${esc(draft.brief.destination)} · ${esc(draft.brief.party)} travelers</b><br>${esc(draft.brief.start)} – ${esc(draft.brief.end)}
     <p>Pick up to four ideas. Your advisor checks availability and shares current pricing by phone or email.</p></div>
+    ${draft.flights&&!draft.first?btn("Optional destinations ↓","showFlights","soft"):""}<small class="photoNote">Photos show the destination or travel style. Open Details for the reasons behind each pick.</small>
+    ${draft.first?btn('← Return to '+esc(draft.first.brief.destination),'firstChoice','soft'):''}
     ${draft.results.length?'':matchedAlternatives()}
-    ${draft.results.map((o,i)=>`<article class="panel resultCard">${art(o.destination,o.style)}
+    <div class="tripGrid">${draft.results.map((o,i)=>`<article class="panel resultCard">${art(o.destination,o.style,o.title)}<div class="tripBody">
       <div class="overline">${esc(o.area||o.destination)} · ${esc(o.style)}</div>
-      <h3>${esc(o.title)}</h3><b>${esc(o.why)}</b><p>${esc(o.notes)}</p>
-      <small>Destination illustration · Availability to be confirmed</small><br>
+      <h3>${esc(o.title)}</h3><small><b>Why it fits</b> · ${esc(o.why)}</small><div class="tripButtons">
       ${btn(draft.choices.includes(o.title)?'✓ Selected':'Select for quote','choose','primary',i)}
       ${btn('Details','detail','soft',i)}${btn(icon('heart')+(state.favorites.includes(o.title)?' Saved':' Save'),'favorite','soft',o.title)}
-    </article>`).join('')}
-    ${dateChoices(draft.brief)}${alternateAirports(draft.brief.origin)}
-    ${draft.choices.length>1?btn('Compare selected','go','soft','compare'):''}${suggestions()}${btn(draft.choices.length?'Request quotes ('+draft.choices.length+')':'Request a custom quote','request','primary')}`
+    </div></div></article>`).join('')}</div>
+    ${draft.choices.length>1?btn('Compare selected','go','soft','compare'):''}${btn(draft.choices.length?'Request quotes ('+draft.choices.length+')':'Request a custom quote','request','primary')}
+    ${draft.first?'':flightIdeas()}${dateChoices(draft.brief)}${alternateAirports(draft.brief.origin)}`
 }
 function requestQuote(){
   dialog('Request a quote',`<p>${esc(draft.choices.join(' • ')||'Custom vacation')} · ${esc(draft.brief.destination)}</p>`+
@@ -345,17 +354,17 @@ function render(){
   aside.innerHTML=''
   if(page==='compare'&&draft.results)main.innerHTML=compare()
   else if(page==='plan'){
-    main.innerHTML=`<div class="wrap plan"><section class="panel thread">${conversation()}</section><div>${draft.results?options():details()}</div></div>`
+    main.innerHTML=`<div class="wrap plan ${draft.results?'hasResults':''}"><section class="panel thread">${conversation()}</section><div>${draft.results?options():details()}</div></div>`
   }else if(page==='detail'&&draft.results?.[draft.index]){
     const item=draft.results[draft.index]
-    main.innerHTML=`<div class="wrap narrow">${btn('← All options','expand','soft')}${art(item.destination,item.style)}
-      <h1>${esc(item.title)}</h1><p>${esc(item.notes)}</p>
+    main.innerHTML=`<div class="wrap narrow">${btn('← All options','expand','soft')}${art(item.destination,item.style,item.title)}
+      <small>Destination photograph · ${esc(item.destination)}</small><h1>${esc(item.title)}</h1>${story(item)}
       ${form('extras',area('extras','Customize meals, activities and transfers',draft.brief.extras),'Update package')}
       ${state.settings.sharing?btn('Share this idea','share','soft',item.title):''}</div>`
   }else if(page==='trips')main.innerHTML=workspace()
   else if(page==='verify')main.innerHTML=panel('Verify agent login',form('verify',field('otp','Authenticator code','text','',true),'Verify'))
   else main.innerHTML=home()
-  if(page!=='plan'&&page!=='verify'&&(!state.agent||page==='detail')&&(openChat||draft.history.length||page==='detail')){
+  if(page!=='plan'&&page!=='verify'&&(!state.agent||page==='detail')&&(openChat||draft.history.length||page==='detail'||draft.results)){
     aside.innerHTML=openChat?`<section class="panel thread">${conversation()}</section>`:btn(icon('chat')+' Planner','float','primary')
   }
   if($('.history'))$('.history').scrollTop=$('.history').scrollHeight
@@ -446,13 +455,111 @@ function emailLogin(){
  dialog('Email sign-in',form('password',field('email','Email','email','',true)+field('password','Password · 12+ characters','password','',true)+
  '<details class="wide"><summary>Create account or reset password</summary><p>Enter your email above and request a verification code. Enter your new password and code, then continue.</p>'+btn('Email a code','sendCode','soft')+field('code','Code from your email')+'<p id="codeStatus"></p></details>','Continue'))
 }
-function suggestions(){
- const target=draft.brief.destination?.toLowerCase().replace(/^the /,'')
- if(!target||target==='anywhere')return ''
- const other=[...new Set(state.library.filter(o=>o.destination&&o.destination.toLowerCase()!==target&&enabled(o.style[0].toUpperCase()+o.style.slice(1))).map(o=>o.destination))]
- return other.length?group('Optional destinations',other.slice(0,4).map(dest=>btn(esc(dest),'alternative','soft',dest)).join('')):''
+function story(o,b=draft.brief){
+ const tags=o.tags||[],has=t=>tags.includes(t),q=(b.preferences||'').toLowerCase()
+ const family=b.purpose==='Family'||/\d/.test(b.ages||'')
+ const ages=/^\d[\d, &and]*$/i.test(b.ages||'')?' for ages '+b.ages:''
+ const wantedWater=/water ?park|slides|lazy river/.test(q)
+ const honeymoon=b.purpose==='Romance'||/honeymoon|anniversary|romantic/.test(q)
+ const nights=(Date.parse(b.end)-Date.parse(b.start))/86400000
+ const days=nights>0?nights+' nights':'your stay'
+ let why=o.notes,advantage='',check='Your advisor will confirm availability, inclusions and cancellation terms.'
+ if(o.title.includes('Margaritaville')){
+   why=(family?'For your family, ':'For a beach break, ')+'Fins Up! pairs a lazy river with kids’ slides and larger slides. That gives your group both quieter and more active options'+ages+'.'
+   advantage='Overnight guests with current wristbands have park access, so you can split a day between swimming and the slides without a separate excursion.'
+   check='The resort lists a four-foot minimum for the large slides. Check each child’s height and confirm current access rules.'
+ }else if(o.title==='The Royal at Atlantis'){
+   why='Aquaventure and marine exhibits give you two different ways to spend a day on Paradise Island'+(family?'. That variety can help when the kids want different activities.':'.')
+   advantage='With '+days+', you can spread the park and exhibits across different days instead of planning another transfer.'
+   check='Confirm slide height rules, park maintenance dates and which activities require reservations.'
+ }else if(o.title==='Grand Hyatt Baha Mar'){
+   why='You can alternate between Cable Beach and Baha Bay. '+(wantedWater?'That covers both your beach and water park requests.':'This suits a group that wants a mix of active and quiet days.')
+   advantage='Keeping both activities on the resort grounds makes it easier to return to the room between outings.'
+   check='Ask about water park hours, dining arrangements and the room occupancy limit.'
+ }else if(o.style==='cruise'){
+   why=o.notes
+   advantage='One cabin can be your base while the ship travels between stops.'
+   check='A port visit is shorter than a resort stay. Confirm sailing dates and time ashore before choosing flights.'
+ }else if(honeymoon&&has('couples')){
+   why='For a trip for two, the couples-only setting keeps the focus on time together. '+o.notes
+   advantage='An inclusive plan can simplify dinner arrangements during '+days+'.'
+   check='Confirm operating dates, room location and which activities need a reservation.'
+ }else if(honeymoon&&has('romance')){
+   why='For time together in '+(o.area||o.destination)+', '+o.notes.charAt(0).toLowerCase()+o.notes.slice(1)
+   advantage=has('spa')?'You can plan downtime at the spa without arranging another transfer.':has('privacy')?'A quieter base leaves room for unplanned afternoons together.':'This gives you a place to unwind between outings.'
+   check='Verify how private the room is and whether the view you want requires a specific room category.'
+ }else if(family&&has('family')){
+   why='For your group of '+b.party+', '+o.notes.charAt(0).toLowerCase()+o.notes.slice(1)
+   advantage=has('water')?'On-site water activities make it easier to plan a day without additional travel.':has('inclusive')?'An inclusive stay can simplify planning meals for everyone.':'A single base makes it easier to keep the group together.'
+   check='Confirm sleeping arrangements, child policies and access'+ages+'.'
+ }else if(has('mountains')){
+   advantage='A mountain base suits outdoor days and slower evenings.'
+   check='Verify seasonal operations and weather before planning outdoor activities.'
+ }else if(has('city')){
+   advantage='A central base can shorten travel between sightseeing stops.'
+   check='Check airport transfers and travel time to the next city.'
+ }else if(has('beach')){
+   advantage='Staying near the beach makes it easier to fit swimming around day trips.'
+   check='Confirm beach access, meal plans and any resort restrictions.'
+ }
+ if(/all.inclusive/.test(q)&&!has('inclusive'))check+=' An all-inclusive plan has not been verified.'
+ if(wantedWater&&!has('water'))check+=' A water park has not been verified here.'
+ return `<div class="rationale"><p><b>Why it fits</b> ${esc(why)}</p>${advantage?'<p><b>Planning advantage</b> '+esc(advantage)+'</p>':''}<p><b>What to check</b> ${esc(check)}</p></div>`
+}
+function recommendation(t){
+ const rows=t.flights?.requested||[]
+ const selected=t.choices||[]
+ const byName=new Map()
+ for(const row of rows)if(!byName.has(row.title))byName.set(row.title,row)
+ const options=[...byName.values()].map(o=>({...o,notes:state.library.find(x=>x.title===o.title)?.notes||'',total:Object.values(o.parts).reduce((a,b)=>a+b,0)}))
+ if(!options.length)return ''
+ const shortlist=ranked(options,t.brief).sort((a,b)=>Number(b.total<=+t.brief.budget)-Number(a.total<=+t.brief.budget))
+ const top=shortlist[0]
+ return group('Advisor comparison · '+esc(t.originalDestination||t.brief.destination),
+ `<div class="notice"><b>First to check · ${esc(top.title)}</b><p>${esc(top.why)}. ${top.total>+t.brief.budget?'The model is over budget. Compare shorter stays or another route.':'The model leaves '+cash(t.brief.budget-top.total)+' for changes.'}</p>
+ <small>${t.flights.mode==='sample'?'Practice figures only':'Indicative adult fares multiplied by party size, with estimated ground costs'}. Confirm every component before calling.</small></div>`+
+ shortlist.map(o=>`<article><b>${esc(o.title)} ${selected.includes(o.title)?'· Selected':''}</b><p>${esc(o.origin)} → ${esc(o.arrival)} · Group airfare ${cash(o.parts.Airfare)}
+After flights ${cash(+t.brief.budget-o.parts.Airfare)} · Stay and fees ${cash(o.parts.Lodging+o.parts['Tax and fee reserve'])}
+Meals, activities and transfers ${cash(o.parts.Meals+o.parts.Activities+o.parts.Transfers)}
+<b>Modeled trip ${cash(o.total)}</b> · ${cash(Math.abs(t.brief.budget-o.total))} ${o.total>+t.brief.budget?'over':'left'}</p>
+${source(state.knowledge.find(x=>x.title===o.title)?.source)}</article>`).join(''),true)
 }
 
+function flightIdeas(){
+ const b=draft.brief,r=draft.flights
+ if(!(+b.budget>0)||!enabled('Flights')||!r||r.mode==='off')return ''
+ const selected=r.airports.includes(draft.airport)?draft.airport:'All'
+ const tabs=['All',...r.airports].map(k=>btn(esc(k),'routeTab',selected===k?'primary':'soft',k)).join('')
+ const destinations=new Map()
+ for(const item of r.items){
+   if(selected!=='All'&&selected!==item.origin)continue
+   if(!destinations.has(item.destination))destinations.set(item.destination,item)
+ }
+ const label=r.mode==='sample'?'Practice search · Example flights and stay costs. No live fares.':r.mode==='indicative'?'Recent airfare indications with sample stay costs. Your advisor checks seats, baggage, rooms and current rates.':'Flight search is unavailable. Ask your advisor to check routes.'
+ const cards=[...destinations.values()].map(o=>`<article class="route">
+   <div class="overline">${esc(o.origin)} → ${esc(o.arrival)} · Round trip</div>
+   <h3>${esc(o.destination)}</h3><p>${esc(o.title)}</p><small>${esc((o.tags||[]).map(k=>tripThemes[k]?.[1]).filter(Boolean).slice(0,2).join(' · '))}</small>
+   <small>${esc(b.start)} – ${esc(b.end)}${Number.isInteger(o.stops)?' · '+(o.stops?o.stops+' stop(s)':'Nonstop'):''}</small>
+   ${btn('Explore '+esc(o.destination),'useRoute','soft',r.items.indexOf(o))}</article>`).join('')
+ return group('Optional destinations · Flights first',`<p>From ${esc(b.origin)} for ${esc(b.party)} travelers. We start with lower airfares and keep trips that leave room in your budget for a stay, meals and transfers.</p>
+   <div class="routeTabs">${tabs}</div><p><small>${label}${r.partial?' Some airport searches were unavailable.':''}</small></p>
+   <div class="routeGrid">${cards||empty(!r.airports.length?'Enter a city or a three-letter departure airport.':b.extras?'Your custom add-ons need an advisor review.':'No complete matches for these dates and preferences. Try another airport, shorter stay or a flexible trip type.')}</div>`,true)
+}
+function routeCosts(t){
+ const r=t.flights
+ if(!r?.items?.length)return ''
+ const seen=new Set()
+ const rows=r.items.filter(o=>{
+   const key=o.origin+o.arrival
+   if(seen.has(key))return false
+   seen.add(key);return true
+ })
+ return group('Flight and stay comparison',empty(r.mode==='sample'?'Illustrative flights and costs only.':'SerpApi Explore · one adult fare multiplied by party size. Verify seats, child fares and luggage. Stay costs are illustrative.')+
+ rows.map(o=>{
+   const air=o.parts.Airfare,total=Object.values(o.parts).reduce((a,b)=>a+b,0)
+   return `<article><b>${esc(o.origin)} → ${esc(o.arrival)} · ${esc(o.title)}</b><p>Group flights ${cash(air)} · Remaining after flights ${cash(+t.brief.budget-air)}<br>Trip model ${cash(total)} · Buffer ${cash(+t.brief.budget-total)}</p></article>`
+ }).join(''))
+}
 
 function workspace(){
   if(!state.email)return `<div class="wrap narrow"><h1>My trips</h1><p>Sign in with the email from your request to review proposals, messages and travel documents.</p>${btn('Sign in','account','primary')}</div>`
@@ -544,7 +651,7 @@ function advisor(t){
     btn('Refresh','refresh','soft')+btn('Restart','restart','soft')+btn('Stop','stop','soft')+
     `<p>${esc(t.report.summary)}</p>`+(t.report.sources||[]).map(x=>`<p>${esc(x.title)} · ${esc(x.notes)} · ${source(x.source)} · ${date(x.checked)}</p>`).join(''),true)+
     (t.brief.contact?`<p class="notice">Pricing by ${esc(t.brief.contact.toLowerCase())} · ${esc(t.brief.contact==='Phone'?t.phone:t.email)}</p>`:'')+
-    costCards(t)+
+    recommendation(t)+routeCosts(t)+costCards(t)+
     group('Compare supplier offers',offerDelta(t)+btn('Review captured text','pasteOffer','soft')+rows([...t.offers].sort((a,b)=>net(a)-net(b)),o=>`<article><h3>${esc(o.supplier)} · ${cash(net(o))}</h3><p>${esc(o.description)} · Fees ${cash(o.fees)}<br>${esc(o.departure)} · ${esc(o.origin)} · Ground ${cash(o.transfer||0)} · Credit ${cash(o.credit||0)} ${esc(o.loyalty)}<br>${esc(o.benefits)}<br>${esc(o.terms)}</p>${btn('Use in proposal','copyOffer','soft',t.offers.indexOf(o))}</article>`)+
       form('offer','<label>Supplier<input name="supplier" required list="companies"><datalist id="companies">'+state.suppliers.map(o=>`<option value="${esc(o.title)}"></option>`).join('')+'</datalist></label>'+
       field('price','Base USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport')+field('departure','Departure date','date')+
@@ -722,16 +829,36 @@ async function click(a,v){
     case 'idea':return ask(v)
     case 'reset':active='';return reset()
     case 'collapse':rememberForm();openChat=false;if(page==='plan')return go('home');break
-    case 'float':openChat=true;break
-    case 'expand':return go('plan')
+    case 'float':if(page==='plan'&&draft.results){draft.results=null;draft.choices=[];break}openChat=true;break
+    case 'expand':{
+      const back=page==='detail'&&draft.results
+      go('plan')
+      if(back)setTimeout(()=>window.scrollTo(0,draft.scroll||0),90)
+      return
+    }
     case 'attach':rememberForm();return upload(false)
     case 'document':return upload(true)
-    case 'detail':draft.index=v;save();openChat=true;return go('detail')
+    case 'detail':draft.index=v;draft.scroll=window.scrollY;save();openChat=false;return go('detail')
     case 'request':return requestQuote()
     case 'choose':{
       const title=draft.results[v].title
       if(!draft.choices.includes(title)&&draft.choices.length>=4)return notify('Choose up to four options')
       draft.choices=draft.choices.includes(title)?draft.choices.filter(x=>x!==title):[...draft.choices,title]
+      break
+    }
+    case 'showFlights':$('.routeTabs')?.closest('details')?.scrollIntoView({block:'start'});return
+    case 'routeTab':draft.airport=v;break
+    case 'firstChoice':Object.assign(draft,draft.first);delete draft.first;break
+    case 'useRoute':{
+      const o=draft.flights.items[+v]
+      const brief={...draft.brief,destination:o.destination,origin:o.origin,style:o.style[0].toUpperCase()+o.style.slice(1)}
+      const options=ranked(await api('options',{brief}),brief)
+      const chosen=options.find(x=>x.title===o.title)
+      if(!chosen)return notify('This idea is no longer available. Refresh your search.')
+      draft.first={brief:draft.brief,results:draft.results,choices:draft.choices}
+      draft.brief=brief
+      draft.results=[chosen,...options.filter(x=>x!==chosen)]
+      draft.choices=[chosen.title]
       break
     }
     case 'walkthrough':{
@@ -741,7 +868,8 @@ async function click(a,v){
       brief.purpose='Family'
       const choices=ranked(await api('options',{brief}),brief).slice(0,2).map(x=>x.title)
       if(!choices.length)return notify('Enable resorts in Settings for the example.')
-      await change('inquiry',{name:'Jordan Rivera',email:'guest@example.test',brief,choices,consent:true})
+      const routes=enabled('Flights')?await api('routes',{brief}):{}
+      await change('inquiry',{snapshot:routes.snapshot,name:'Jordan Rivera',email:'guest@example.test',brief,choices,consent:true})
       state=await api('login',{role:'agent'})
       active=state.trips[0].id
       tab='Inquiries'
@@ -831,7 +959,17 @@ async function submit(f){
     const submitButton=f.querySelector('button.primary')
     const original=submitButton.textContent
     submitButton.textContent='Checking options…'
-    try{draft.results=ranked(await api('options',{brief:draft.brief}),draft.brief)}
+    try{
+      draft.results=ranked(await api('options',{brief:draft.brief}),draft.brief)
+      delete draft.first
+      delete draft.flights
+      draft.airport='All'
+      if(+draft.brief.budget>0&&enabled('Flights')){
+        submitButton.textContent='Comparing departure airports…'
+        try{draft.flights=await api('routes',{brief:draft.brief})}
+        catch{draft.flights={mode:'offline',items:[],airports:[]}}
+      }
+    }
     finally{submitButton.textContent=original}
     if(op==='extras')draft.index=draft.results.findIndex(x=>x.title===previous)
     draft.choices=draft.choices.filter(title=>draft.results.some(x=>x.title===title))
@@ -846,7 +984,7 @@ async function submit(f){
     if(values.contact==='Phone'&&!values.phone)throw Error('Enter a phone number for your advisor.')
     if(values.slot==='No call')values.slot=''
     draft.brief.contact=values.contact
-    await change(op,{...values,brief:draft.brief,choices:draft.choices.length?draft.choices:['Custom vacation'],ref,attachment:draft.attachment})
+    await change(op,{...values,snapshot:draft.flights?.snapshot,brief:draft.brief,choices:draft.choices.length?draft.choices:['Custom vacation'],ref,attachment:draft.attachment})
     sessionStorage.removeItem('draft')
     draft={brief:{},choices:[],history:[]}
     modal.close()

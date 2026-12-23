@@ -19,8 +19,8 @@ lock=threading.RLock()
 def fresh():
     state=dict(trips=[],knowledge=[],suppliers=[],slots=[],ledger=[],alerts=[],favorites={},
                settings=dict(brand="FareSight",appointments=True,sharing=True,reviews=True,uploads=True))
+    state.update(knowledge=catalog(),directoryVersion=2)
     if DEMO:
-        state['knowledge']=catalog()
         state['suppliers']=[dict(title='Atlas Holidays',notes='Family resorts • Bahamas',url=''),
                             dict(title='Horizon Travel',notes='Cruises • Caribbean',url='')]
         state['slots']=[str(date.today()+timedelta(days=i))+'T15:00' for i in (2,4,7)]
