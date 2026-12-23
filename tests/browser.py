@@ -7,7 +7,8 @@ import time
 import urllib.request
 from datetime import date, timedelta
 
-from playwright.sync_api import sync_playwright
+import re
+from playwright.sync_api import sync_playwright, expect
 
 
 def run(browser,width):
@@ -45,7 +46,7 @@ def run(browser,width):
     enter('expires',str(date.today()+timedelta(days=2)))
     enter('details','Family resort')
     page.get_by_role('button',name='Draft follow-up').click()
-    page.wait_for_function("document.querySelector('[data-op=message] textarea').value.length>0")
+    expect(page.locator('[data-op=message] textarea')).to_have_value(re.compile(r'.+'))
     button('Publish proposal')
     page.get_by_text('Download PDF').wait_for()
     button('Settings')
