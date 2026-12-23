@@ -146,3 +146,22 @@ class Workflow(unittest.TestCase):
         self.role('agent')
         self.send('publish',id=key)
         self.assertEqual(self.role('logout')['testimonials'],['Good trip'])
+
+    def test_forecast_gate(self):
+        from prices import outlook
+        today=date.today()
+        rows=[dict(time=str(today-timedelta(days=69-i)),total=2000+100*(i%2)) for i in range(70)]
+        self.assertIn('reason',outlook(rows[:-1]))
+        self.assertIn('reason',outlook([dict(o,total=1000) for o in rows]))
+        for i,row in enumerate(rows):
+            row['total']=1000+(150 if i%4==0 else 0)
+        result=outlook(rows)
+        self.assertEqual(result['trials'],49)
+        self.assertLessEqual(result['low'],result['high'])
+
+    def test_changed_terms(self):
+        self.lead()
+        key=self.role('agent')['trips'][0]['id']
+        self.send('observe',id=key,basis='A',terms='refundable',total=2300)
+        self.send('observe',409,id=key,basis='A',terms='nonrefundable',total=2200)
+        self.send('offer',422,id=key,price=500,credit=700)

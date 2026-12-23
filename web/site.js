@@ -99,6 +99,9 @@ function details(){
     field('start','Departure','date',b.start,true)+field('end','Return','date',b.end,true)+field('party','Travelers','number',b.party,true)+
     field('ages','Child ages or “Adults only”','text',b.ages,true)+select('style','Trip type',styles,styles.find(x=>x.toLowerCase()===b.style?.toLowerCase()))+
     field('budget','Budget in USD (optional)','number',b.budget)+area('preferences','Must-haves and preferences',b.preferences)+
+    field('loyalty','Reward programs (no IDs)','text',b.loyalty)+
+    field('flexibility','Alternate airports or dates','text',b.flexibility)+
+    select('ranking','Prioritize',['Preference match','Lowest total'],b.ranking)+
     field('link','Inspiration link (optional)','url',b.link)+field('extras','Add-ons to quote', 'text',b.extras),'Find options '+icon('arrow')))
 }
 function options(){
@@ -202,6 +205,7 @@ function quoteCard(t,q){
     ${!state.agent&&q===t.quotes.at(-1)&&t.status==='Quote ready'?btn('Accept proposal','decision','primary','Accepted')+btn('Decline','decision','soft','Declined')+empty('Acceptance asks your advisor to proceed. Your booking requires separate confirmation.'):''}</article>`
 }
 const group=(name,body,open=false)=>`<details class="panel" ${open?'open':''}><summary>${name}</summary>${body}</details>`
+const net=o=>o.price+o.fees+(o.transfer||0)-(o.credit||0)
 function history(t){
   const obs=t.observations
   if(!obs.length)return empty('Enter prices with matching dates, terms, travelers and inclusions under one reference.')
@@ -212,8 +216,12 @@ function history(t){
     const prices=series.map(x=>x.total)
     const high=Math.max(...prices)
     const chart=series.length<2?'':'<svg class="chart" role="img" aria-label="Recorded USD price history" viewBox="0 0 330 90"><polyline fill="none" stroke="#159783" stroke-width="3" points="'+prices.map((n,i)=>[6+318*i/(prices.length-1),80-68*(n-low.total)/Math.max(1,high-low.total)].join(',')).join(' ')+'"/></svg>'
-    const savings=t.booking.paid-last.total-t.booking.penalty
-    return `<h3>${esc(key)} · ${cash(last.total)}</h3><p>Lowest recorded ${cash(low.total)} · ${date(low.time)}<br>Same day last year: ${prior?cash(prior.total):'No observation'} · Forecast unavailable</p>${chart}
+    const savings=t.booking.watch===key?t.booking.paid-last.total-t.booking.penalty:0
+    const prediction=t.outlooks?.find(x=>x.basis===key)?.forecast
+    const note=prediction?.reason||(!prediction?'Insufficient data':
+      'Estimated '+cash(prediction.low)+'–'+cash(prediction.high)+' on '+prediction.date+
+      ' · Average error '+cash(prediction.mae)+' over '+prediction.trials+' historical checks. No guarantee.')
+    return `<h3>${esc(key)} · ${cash(last.total)}</h3><p>Lowest recorded ${cash(low.total)} · ${date(low.time)}<br>Same day last year: ${prior?cash(prior.total):'No observation'} <br>Outlook: ${esc(note)}<br>${esc(last.terms)}</p>${chart}
       ${savings>0?empty('Potential savings after entered penalties: '+cash(savings)+'. Recheck eligibility before rebooking.'):''}
       ${series.map(o=>`<div class="line">${date(o.time)} · ${esc(o.source)} <b>${cash(o.total)}</b></div>`).join('')}`
   }).join('')
@@ -223,10 +231,11 @@ function advisor(t){
   return group('Private research · '+esc(t.research),
     btn('Refresh','refresh','soft')+btn('Restart','restart','soft')+btn('Stop','stop','soft')+
     `<p>${esc(t.report.summary)}</p>`+(t.report.sources||[]).map(x=>`<p>${esc(x.title)} · ${esc(x.notes)} · ${source(x.source)} · ${date(x.checked)}</p>`).join(''),true)+
-    group('Compare supplier offers',rows([...t.offers].sort((a,b)=>a.price+a.fees-b.price-b.fees),o=>`<article><h3>${esc(o.supplier)} · ${cash(o.price+o.fees)}</h3><p>${esc(o.description)} · Fees ${cash(o.fees)}<br>${esc(o.benefits)}<br>${esc(o.terms)}</p>${btn('Use in proposal','copyOffer','soft',t.offers.indexOf(o))}</article>`)+
+    group('Compare supplier offers',rows([...t.offers].sort((a,b)=>net(a)-net(b)),o=>`<article><h3>${esc(o.supplier)} · ${cash(net(o))}</h3><p>${esc(o.description)} · Fees ${cash(o.fees)}<br>${esc(o.departure)} · ${esc(o.origin)} · Ground ${cash(o.transfer||0)} · Credit ${cash(o.credit||0)} ${esc(o.loyalty)}<br>${esc(o.benefits)}<br>${esc(o.terms)}</p>${btn('Use in proposal','copyOffer','soft',t.offers.indexOf(o))}</article>`)+
       form('offer','<label>Supplier<input name="supplier" required list="companies"><datalist id="companies">'+state.suppliers.map(o=>`<option value="${esc(o.title)}"></option>`).join('')+'</datalist></label>'+
-      field('price','Base USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+area('description','Components and dates')+area('terms','Refunds and cancellation'),'Record offer'),true)+
-    group('Price history & rebooking',history(t)+form('observe',field('basis','Comparable reference','text',b.watch,true)+field('source','Source','text','',true)+field('total','All-in USD','number','',true),'Log price'))+
+      field('price','Base USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport')+field('departure','Departure date','date')+
+      field('transfer','Ground transport USD','number')+field('credit','Confirmed reward credit USD','number')+field('loyalty','Rewards used')+area('description','Components and dates')+area('terms','Refunds and cancellation'),'Record offer'),true)+
+    group('Price history & rebooking',history(t)+form('observe',field('basis','Comparable reference','text',b.watch,true)+field('source','Source','text','',true)+area('terms','Dates, occupancy, room, fees and terms (leave blank to reuse)')+field('total','All-in USD','number','',true),'Log price'))+
     group('Manage reservation',form('extract','<label>Selected confirmation (.eml, PDF, text)<input type="file" name="file" accept=".eml,.pdf,.txt" required></label>','Extract for review')+form('booking',select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
       field('confirmation','Supplier confirmation','text',b.confirmation)+area('itinerary','Client itinerary',b.itinerary)+field('deadline','Final payment date','date',b.deadline)+
       field('balance','Client balance USD','number',b.balance)+field('cancel','Cancellation cutoff','date',b.cancel)+field('paid','Original total USD','number',b.paid)+
@@ -335,8 +344,8 @@ async function click(a,v){
     case 'reuse':if(confirm('Copy these trip preferences into a new request?'))return reset({...trip().brief,start:'',end:''});return
     case 'copyOffer':{
       const o=trip().offers[v], f=$('[data-op="quote"]')
-      f.elements.total.value=(o.price+o.fees).toFixed(2)
-      f.elements.details.value=[o.description,o.benefits,o.terms].join('\n')
+      f.elements.total.value=net(o).toFixed(2)
+      f.elements.details.value=[o.description,o.origin,o.departure,o.benefits,o.loyalty,o.terms].join('\n')
       f.elements.expires.focus();return
     }
   }

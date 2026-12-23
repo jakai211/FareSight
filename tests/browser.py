@@ -38,7 +38,7 @@ def run(browser,width):
     button('Sign in')
     button('Open advisor demo')
     page.locator('[data-act=trip]').last.click()
-    enter('total','2300')
+    page.locator('[data-op=quote] [name=total]').fill('2300')
     enter('expires',str(date.today()+timedelta(days=2)))
     enter('details','Family resort')
     button('Publish proposal')

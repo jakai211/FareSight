@@ -65,6 +65,8 @@ def candidates(entries, brief):
         if brief.get('extras'):
             item.pop('total',None)
         results.append(item)
+    if brief.get('ranking')=='Lowest total':
+        return sorted(results,key=lambda i:i.get('total') or 10**10)
     return sorted(results,key=lambda i:(-len(words(i['notes']) & words(brief.get('preferences',''))),
                                         i.get('total') or 10**10))
 

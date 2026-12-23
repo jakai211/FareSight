@@ -23,6 +23,7 @@ from reportlab.lib.utils import simpleSplit
 from store import DEMO, ROOT, database, fresh, inquiry, read, uid, write
 from engine import candidates, intake, now, research
 from jobs import worker
+from prices import reports
 
 ORIGIN=os.getenv('ORIGIN','').rstrip('/')
 AGENT=os.getenv('AGENT_EMAIL','').lower()
@@ -86,6 +87,7 @@ def view(s,w):
         for k in ('knowledge','suppliers','ledger','trips','alerts'):
             result[k]=w[k]
         result['allSlots']=w['slots']
+        result['trips']=[dict(t,outlooks=reports(t)) for t in w['trips']]
     elif email:
         for t in w['trips']:
             if t['email']==email:
@@ -162,7 +164,7 @@ def brief_data(data):
     b=data.get('brief')
     check(isinstance(b,dict),'Trip details required',422)
     b={k:str(b.get(k,''))[:1500].strip() for k in
-       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link')}
+       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility')}
     try:
         assert_dates=date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
         valid=assert_dates and 0<int(b['party'])<=200 and b['destination'] and b['origin'] and b['ages']
@@ -280,7 +282,9 @@ def command(r:Request,data:dict):
             else:
                 check(agent)
                 if op=='offer':
-                    t['offers'].append(dict(**fields('supplier','terms','benefits','description'),price=amount('price'),fees=amount('fees'),time=now()))
+                    check(amount('credit')<=amount('price')+amount('fees'),'Rewards cannot exceed gross price',422)
+                    t['offers'].append(dict(**fields('supplier','terms','benefits','description','origin','departure','loyalty'),
+                        price=amount('price'),fees=amount('fees'),transfer=amount('transfer'),credit=amount('credit'),time=now()))
                 elif op=='quote':
                     check(field('expires')>=now()[:10] and amount('total') and field('details'),'Check expiry, details and amount',422)
                     t['quotes'].append(dict(id=uid(),**fields('details','expires'),total=amount('total'),time=now(),decision='Pending'))
@@ -293,7 +297,13 @@ def command(r:Request,data:dict):
                     t['status']=event=field('status')
                 elif op=='observe':
                     check(amount('total') and field('basis'),'Enter comparable terms',422)
-                    t['observations'].append(dict(**fields('basis','source'),time=now(),total=amount('total')))
+                    basis=field('basis')
+                    terms=field('terms')
+                    previous=next((o for o in t['observations'] if o['basis']==basis),None)
+                    if previous:
+                        check(not terms or terms==previous.get('terms',''),'Terms changed. Use a new reference.',409)
+                        terms=previous.get('terms','')
+                    t['observations'].append(dict(basis=basis,source=field('source'),terms=terms,time=now(),total=amount('total')))
                 elif op=='task':
                     t['tasks'].append(fields('title','date'))
                 elif op=='publish':

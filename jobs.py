@@ -90,8 +90,9 @@ def schedule():
                 history=t['observations']
                 if isinstance(entry,dict) and entry.get('asof')==str(today):
                     price=entry.get('usd')
-                    if isinstance(price,(int,float)) and 0<price<1e8 and not any(o['basis']==ref and o['time'][:10]==str(today) for o in history):
-                        history.append(dict(basis=ref,total=price,time=now(),source='Connected feed'))
+                    compatible=all(o.get('terms','')==entry.get('terms','') for o in history if o['basis']==ref)
+                    if compatible and isinstance(price,(int,float)) and 0<price<1e8 and not any(o['basis']==ref and o['time'][:10]==str(today) for o in history):
+                        history.append(dict(basis=ref,total=price,terms=entry.get('terms',''),time=now(),source='Connected feed'))
                     if entry.get('disruption'):
                         alert(run,w,t,'Check travel disruption for '+str(today))
                 if history:
