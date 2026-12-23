@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import io
 import os
+from providers import enabled
 import re
 import secrets
 import smtplib
@@ -88,7 +89,7 @@ def view(s,w):
     email=s.get('email','')
     result=dict(push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
-                favorites=w['favorites'].get(email,[]),ai=bool(os.getenv('MODEL_URL')),
+                favorites=w['favorites'].get(email,[]),ai=any(enabled(k) for k in ('','BACKUP_')),
                 library=[visible(e) for e in public_records(w)],
                 testimonials=[t['review'] for t in w['trips'] if t['published']],trips=[])
     if s.get('agent'):
@@ -181,7 +182,7 @@ def ask(r:Request,data:dict):
     with database() as run:
         s=session(run,r)
         library=[visible(e) for e in public_records(read(run,space(s)))]
-    return intake(str(data.get('text',''))[:2000],library)
+    return intake(str(data.get('text',''))[:2000],library,data.get('brief'))
 
 
 def brief_data(data):

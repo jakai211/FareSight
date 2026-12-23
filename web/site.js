@@ -63,6 +63,7 @@ function account(){
     (state.demo?'<p>Practice session. Use fictional information only. Switch roles to test both sides of a quote.</p>'+btn('Open traveler demo','login','primary','client')+btn('Open advisor demo','login','soft','agent'):
     state.email?esc(state.email):'<p>Sign in to save favorites, view proposals and message your advisor.</p><a class="primary" href="/api/google">Continue with Google</a>'+btn('Email sign-in','emailLogin','soft'))+
     (state.push?btn('Enable notifications','enablePush','soft')+btn('Disable notifications','disablePush','soft'):'')+
+    (state.canConnect?btn(state.ai?'Manage AI':'Connect AI','connectAI','soft'):'')+
     (state.preview?btn('Reset demo','wipe','soft'):'')+
     (state.email?btn('My trips','go','soft','trips')+btn('Sign out','login','soft','logout'):''))
 }
@@ -174,7 +175,7 @@ document.addEventListener('input',event=>{
 function conversation(){
   return `<div class="row"><b>${icon('sparkle')} Trip planner</b><div class="tools">${page==='plan'?btn('Start over','reset'):sym('expand','expand','Expand chat')}${sym('minus','collapse','Minimize')}</div></div>
    <div class="history" aria-live="polite">${draft.history.length?draft.history.map(([who,msg])=>`<p class="${who}">${esc(msg)}</p>`).join(''):'<p>Where would you like to go? Tell me about your dates, travelers and must-haves.</p>'}</div>
-   <small>${state.ai?'AI assisted · Verify with your advisor':'Guided planning · AI disconnected'}</small>${composer()}`
+   <small>${state.ai?'AI enabled · Use fictional details only':'Guided planning · AI disconnected'}</small>${state.canConnect?btn(state.ai?'Manage AI':'Connect AI','connectAI','soft'):''}${composer()}`
 }
 function details(){
   const b=draft.brief
@@ -446,7 +447,9 @@ async function ask(text){
   render()
   let reply
   try{
-    reply=await api('ask',{text})
+    const brief=Object.fromEntries(['origin','destination','start','end','style','budget','party'].map(k=>[k,draft.brief[k]]))
+    reply=await api('ask',{text,brief})
+    if(state.ai)reply.reply=(reply.provider||'Guided mode · AI unavailable')+' · '+reply.reply
     if(current!==draft)return
     Object.assign(draft.brief,reply.fields,parseTrip(text))
     draft.brief.preferences=[draft.brief.preferences,text].filter(Boolean).join('\n').slice(-1500)
@@ -480,6 +483,8 @@ async function click(a,v){
       }
       await change('push',{subscription:sub});modal.close();return notify('Notifications updated')
     }
+    case 'connectAI':if(state.canConnect)connectDialog();return
+    case 'disconnectAI':if(state.canConnect){access={};state.ai=false;modal.close();render()}return
     case 'wipe':if(state.preview&&confirm('Remove sample records in this browser?')){localStorage.removeItem('sample');sessionStorage.removeItem('draft');location.assign('/')}return
     case 'print':{
       const quote=trip().quotes.find(q=>q.id===v)
@@ -591,6 +596,7 @@ async function click(a,v){
 }
 async function submit(f){
   const data=new FormData(f), values=Object.fromEntries(data), op=f.dataset.op
+  if(op==='connectAI'&&state.canConnect)return connectAI(f,values)
   if(op==='ask')return ask(values.text)
   if(op==='password'){
     state=await api('login',{role:'password',...values});active='';modal.close();return go('trips')

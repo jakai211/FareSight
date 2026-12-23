@@ -2,10 +2,16 @@ name: faresight
 services:
   demo:
     profiles: [demo]
+    labels: ["traefik.enable=false"]
+    restart: unless-stopped
     build: .
     ports: ["127.0.0.1:8111:8000"]
     environment:
       MODE: demo
+      GROQ_API_KEY: "${DEMO_GROQ_API_KEY:-}"
+      GEMINI_API_KEY: "${DEMO_GEMINI_API_KEY:-}"
+      MODEL_DAILY_CALLS: "${FARESIGHT_DEMO_LIMIT:-0}"
+      PRIVATE_AI: "no"
     volumes: [demo-data:/store]
   agency:
     profiles: [agency]

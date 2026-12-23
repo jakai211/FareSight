@@ -1,4 +1,4 @@
-// Browser-local rehearsal only. Never connect this build to real accounts or services.
+// Browser-local fictional records. Optional hosted planner is isolated from this database.
 const clock=()=>new Date().toISOString()
 const db=JSON.parse(localStorage.getItem('sample')||'null')||{
  trips:[],knowledge:demoRecords,suppliers:[{title:'Atlas Holidays',notes:'Family vacations'},{title:'Horizon Travel',notes:'Cruises'}],
@@ -26,6 +26,9 @@ async function demo(path,d={}){
    return {text:activeTrips.length+' active trips. '+db.alerts.length+' recent updates.\n'+activeTrips.map(t=>t.name+' · '+t.brief.destination+' · '+t.status+' · '+t.brief.start).join('\n')}
  }
  if(path==='ask'){
+  if(typeof access!=='undefined'&&Object.keys(access).length){
+    try{return await planAI(d,access)}catch{}
+  }
   const text=d.text.toLowerCase(),fields={}
   const dest=available().find(o=>text.includes(o.destination.toLowerCase()))
   if(dest)fields.destination=dest.destination

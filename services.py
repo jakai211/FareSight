@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import os
+from providers import enabled
 import re
 import secrets
 import time
@@ -120,7 +121,7 @@ def overview(w):
             if due and due>=today:
                 deadlines.append((due,k,t['id']))
     return dict(active=len(active),deadlines=sorted(deadlines),uptime=int(time.monotonic()-START),
-                metrics=dict(metrics),models=[bool(os.getenv(k+'MODEL_URL')) for k in ('','BACKUP_')],
+                metrics=dict(metrics),models=[enabled(k) for k in ('','BACKUP_')],
                 research=bool(os.getenv('RESEARCH_URL')),watch=bool(os.getenv('WATCH_FEED')),
                 mail=bool(os.getenv('SMTP_HOST')))
 

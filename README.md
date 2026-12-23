@@ -76,3 +76,24 @@ The generic feed has no bundled live inventory or disruption provider. Automated
 Use a distinct reference for each equivalent package and enter cancellation terms on the first observation. Changed terms require a separate reference. If terms were entered, connected feed items must include a matching `terms` string. Rebooking math is shown only for the booking’s selected reference. Each offer can include an alternative departure, ground costs and a verified reward credit.
 
 The experimental seven-day outlook requires 70 daily observations through today. It compares the trailing seven-day median against the last observed price at 49 historical cutoffs. It abstains unless its mean absolute error beats the baseline. The range uses historical errors and is neither a calibrated guarantee nor a booking recommendation. The demo does not populate synthetic history.
+
+## Optional AI for the trip planner
+
+The private hosted demo has a Connect AI button in the planner. Use fictional data and free-tier keys with billing disabled. The demo tests each key separately, keeps accepted keys in tab memory and sends them over HTTPS to the private worker with planner requests. Reload or disconnect to clear them. This mode relies on provider limits. The demo catalog and totals are fictional even when chat is connected. The static build has no credentials or connection dialog.
+
+The full app uses GROQ_API_KEY first and GEMINI_API_KEY second. Each overrides the generic endpoint in its own slot. The daily allowance defaults to zero. Set MODEL_DAILY_CALLS to a positive number to enable outbound requests. A backup attempt consumes another call. Keep PRIVATE_AI=no to exclude advisor summaries and drafts. Chat sends free text, basic current trip fields and matching public records. Never enter personal documents, payment information or real client details in free-tier testing. Review provider terms before using customer data.
+
+### Isolated DigitalOcean rehearsal
+
+From a fresh clone on a host with Docker Compose v2, run:
+
+    bash infra/demo.sh
+    bash infra/keys.sh
+
+The second step is optional. It prompts without echo, recreates only the sandbox demo with a 30-call UTC daily allowance, and leaves keys in the container environment visible to Docker administrators. Re-run with blank keys to disable. No keys go into source files. To reach the loopback port from a PC with existing SSH access, run:
+
+    ssh -N -L 8111:127.0.0.1:8111 user@server
+
+Open http://127.0.0.1:8111 on that PC. Never expose the demo to public traffic. It permits role switching. To stop, run docker compose -p faresight-sandbox --profile demo down from the same clone. This retains the demo volume.
+
+For a private Sites build use python preview/build.py /tmp/preview /path/to/worker/index.js and the worker ESM starter. The worker requires the platform's authenticated visitor identity.

@@ -252,3 +252,32 @@ class Workflow(unittest.TestCase):
                 with self.assertRaises(app.HTTPException):
                     services.password_account(run,email,data,email)
 
+
+    def test_planner_failover(self):
+        from unittest.mock import patch, Mock
+        import operations, engine, json
+        def response(content):
+            r=Mock()
+            r.json.return_value={'choices':[{'message':{'content':content}}]}
+            return r
+        with patch.dict(os.environ,GROQ_API_KEY='test-a',GEMINI_API_KEY='test-b',MODEL_URL='https://untrusted.invalid'), \
+             patch.object(operations,'take_call',return_value=True), \
+             patch.object(engine.httpx,'post',side_effect=[response('{}'),response('{"reply":"Which dates?","party":4}')]) as post:
+            result=intake('Make that four',[],{'destination':'Bahamas','email':'hidden@example.test'})
+            self.assertEqual(result['provider'],'Gemini')
+            self.assertEqual(result['fields']['party'],'4')
+            for call,host,key in zip(post.call_args_list,['api.groq.com','generativelanguage.googleapis.com'],['test-a','test-b']):
+                self.assertTrue(call.args[0].startswith('https://'+host+'/'))
+                self.assertEqual(call.kwargs['headers']['Authorization'],'Bearer '+key)
+                payload=json.dumps(call.kwargs['json'])
+                self.assertIn('Bahamas',payload)
+                self.assertNotIn('hidden@example.test',payload)
+
+    def test_disabled_ai_uses_local_rules(self):
+        from unittest.mock import patch
+        import operations, engine
+        with patch.dict(os.environ,GROQ_API_KEY='test-a'),patch.object(operations,'take_call',return_value=False),patch.object(engine.httpx,'post') as post:
+            result=intake('Bahamas for four',[])
+            self.assertEqual(result['provider'],'')
+            self.assertEqual(result['fields']['party'],'4')
+            post.assert_not_called()
