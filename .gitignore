@@ -8,3 +8,5 @@ __pycache__/
 .venv/
 generated_images/
 .codex/
+mobile/
+node_modules/

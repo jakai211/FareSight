@@ -54,14 +54,16 @@ function dialog(title,html){
 }
 const nav=(p,label)=>btn(label,'go',p===page?'selected':'',p)
 function header(){
-  const links=nav('home','Home')+nav('plan','Plan a trip')+nav('trips','My trips')+btn('Talk to an advisor','call')
+  const links=btn('Discover','jump','','discover')+nav('plan','Plan a trip')+nav('trips','My trips')+btn('How it works','jump','','advice')
   const account=btn(icon('user')+(state.email?(state.agent?'Advisor':'Account'):'Sign in'),'account','primary account')
   $('header').innerHTML=`<div class="wrap row">${btn('<img src="/icon.svg" alt="">'+esc(state.settings.brand),'go','logo','home')}<nav>${links}</nav><div class="tools">${sym(document.body.classList.contains('dark')?'sun':'moon','theme','Switch theme')}${account}${sym('menu','menu','Menu')}</div></div>`
 }
 function account(){
   dialog(state.email?'Your account':'Welcome to '+esc(state.settings.brand),
-    (state.demo?'<p>Private demo session. Use fictional information only. Switch roles to test both sides of a quote.</p>'+btn('Open traveler demo','login','primary','client')+btn('Open advisor demo','login','soft','agent'):
-    state.email?esc(state.email):'<p>Sign in to save favorites, view proposals and message your advisor.</p><a class="primary" href="/api/google">Continue with Google</a>')+
+    (state.demo?'<p>Practice session. Use fictional information only. Switch roles to test both sides of a quote.</p>'+btn('Open traveler demo','login','primary','client')+btn('Open advisor demo','login','soft','agent'):
+    state.email?esc(state.email):'<p>Sign in to save favorites, view proposals and message your advisor.</p><a class="primary" href="/api/google">Continue with Google</a>'+btn('Email sign-in','emailLogin','soft'))+
+    (state.push?btn('Enable notifications','enablePush','soft')+btn('Disable notifications','disablePush','soft'):'')+
+    (state.preview?btn('Reset demo','wipe','soft'):'')+
     (state.email?btn('My trips','go','soft','trips')+btn('Sign out','login','soft','logout'):''))
 }
 const ideas=[
@@ -74,19 +76,101 @@ function composer(home=false){
     <textarea aria-label="Tell us about your trip" rows="${home?2:1}" name="text" maxlength="2000" required placeholder="${home?'A week in the Bahamas with my family of four…':'Ask about your trip…'}"></textarea>
     <div class="row"><div class="tools">${state.settings.uploads?sym('clip','attach','Attach a file'):''}<small>${esc(draft.filename||'')}</small></div><button aria-label="Send" class="send">${home?'Start planning '+icon('arrow'):icon('up')}</button></div></form>`
 }
-function home(){
-  return `<section class="hero"><div class="wrap"><div class="intro">
-  <div class="eyebrow"><span></span> PERSONALIZED TRAVEL PLANNING</div>
-  <h1>Where to <em>next?</em></h1>
-  <p>Tell us what you have in mind. We’ll help you plan the trip, with a real travel advisor by your side.</p>
-  ${composer(true)}
-  <div class="chips">${['A family beach trip','A Caribbean cruise','Surprise me'].map((v,i)=>btn(v,'idea','',i===2?'Plan a trip anywhere':ideas[2-i][2])).join('')}</div>
-  </div></div><div class="leg">${state.demo?'Portfolio demo · Fictional offers':'FareSight'} </div></section>
-  <section class="wrap inspiration"><div class="row"><h2>What’s your travel style?</h2><span class="muted">Pick a starting point</span></div>
-  <div class="tiles">${ideas.map(([title,style,prompt])=>btn(photo(style)+`<strong>${title}${icon('arrow')}</strong>`,'idea','tile',prompt)).join('')}</div>
-  ${state.settings.reviews?state.testimonials.map(t=>`<blockquote>“${esc(t)}”</blockquote>`).join(''):''}
-  <footer class="row">© ${new Date().getFullYear()} ${esc(state.settings.brand)} ${btn('Privacy & terms','privacy')} ${btn('Refer a friend ↗','refer')}</footer></section>`
+
+const getSetting=(k,fallback)=>state.settings[k]||fallback
+let slide=0
+const places=[
+ ['Bahamas','Sandbars & turquoise water','Resort','Winter','b0'],
+ ['Greece','Sunset by the Aegean','Hotel','Summer','p0'],
+ ['Jamaica','Waterfalls & slow mornings','Resort','Spring','b1'],
+ ['Switzerland','Lakeside trails in the Alps','Adventure','Fall','p3'],
+ ['Mexico','A quiet stretch of coast','Resort','Winter','b2'],
+ ['Bahamas','Island hopping by sea','Cruise','Summer','p1']]
+const art=(dest,style)=>`<div class="photo ${places.find(p=>p[0]===dest&&p[2].toLowerCase()===style.toLowerCase())?.[4]||'b3'}"></div>`
+function browse(){
+  const chosen=getSetting('featured','Bahamas')
+  const list=places.map((p,i)=>[...p,i]).sort((a,b)=>Number(b[0]===chosen)-Number(a[0]===chosen))
+  return list.filter(p=>enabled(p[2])).map(([dest,copy,type,season,cls,i])=>{
+    const price=state.demo&&state.library.find(o=>o.destination===dest&&o.style.toLowerCase()===type.toLowerCase())?.total
+    return `<article class="postcard" data-name="${dest}" data-type="${type}" data-season="${season}" data-price="${price||''}">
+    ${btn(`<div class="photo ${cls}"></div><span class="type">${type}</span><div class="caption"><span>${esc(dest)}<small>${copy}</small></span>${icon('arrow')}</div>`,'place','cover',i)}
+    </article>`
+  }).join('')
 }
+const enabled=k=>!(state.settings.disabled||[]).includes(k)
+function home(){
+ const picks=state.trips.filter(t=>!['Completed','Canceled'].includes(t.status))
+ const tour=state.email&&!state.agent
+ const teaser=tour&&state.favorites.length?state.library.find(o=>state.favorites.includes(o.title)):null
+ const picture=getSetting('cover','Sailboat')
+ return `<section class="vista ${(picture==='Island bay')!==!!slide?'island':''}">
+  <div class="wrap lead">
+    <div class="eyebrow"><span></span>${esc(getSetting('kicker','Your personal travel advisor'))}</div>
+    <h1>Where to <em>next?</em></h1>
+    <p>${esc(getSetting('intro','Share your travel plans. Explore handpicked options and get a personal quote from your advisor.'))}</p>
+    <form class="quick" data-op="ask">${icon('sparkle')}<input name="text" aria-label="Describe your vacation" placeholder="A week in the Bahamas for four…" maxlength="2000" required><button class="send" aria-label="Start planning"><span>Start planning</span>${icon('arrow')}</button></form>
+    <div class="chips">${['A family beach trip','A Caribbean cruise','Surprise me'].map((v,i)=>btn(v,'idea','',i===2?'Plan a trip anywhere':ideas[2-i][2])).join('')}</div>
+  </div>
+  <div class="wrap horizon"><div>${btn('↓ &nbsp; Explore destinations','jump','', 'discover')}</div>
+  <div class="tools"><span class="counter">0${slide+1} &nbsp; ━━━ &nbsp; 02</span>${btn(icon('arrow')+'<span class="sr">Previous photo</span>','slide','circle reverse')+btn(icon('arrow')+'<span class="sr">Next photo</span>','slide','circle')}</div></div></section>
+  ${state.demo?`<section class="demoBar"><div class="wrap row"><span><b>Practice mode</b> · Fictional trips and prices</span>${btn('Try a complete example '+icon('arrow'),'sample')}</div></section>`:''}
+  ${tour?`<section class="wrap welcome"><h2>Your travel desk</h2>${btn(state.favorites.length+' saved ideas','saved','soft')}
+  ${picks.map(t=>btn(esc(t.brief.destination+' · '+t.brief.start+' · '+t.status),'openTrip','soft',t.id)).join('')}
+  ${teaser?btn('Explore more in '+esc(teaser.destination),'idea','soft','Visit '+teaser.destination):''}</section>`:''}
+  <section class="wrap discovery" id="discover"><div class="row"><div><div class="overline">THE DESTINATION EDIT</div><h2>Find your kind of <em>escape.</em></h2></div>
+  ${btn('Filters &nbsp; +','filters','soft')}</div>
+  <form id="filters" hidden>${select('name','Destination',['All',...new Set(places.map(x=>x[0]))])+select('type','Trip type',['All',...styles.slice(1)])+select('season','Season',['All','Spring','Summer','Fall','Winter'])+field('price','Maximum USD','number')}
+  <small class="wide">${state.demo?'Example budget for four people, seven nights.':'Set a target budget to carry into planning.'}</small></form>
+  <div class="atlas">${browse()}</div><p hidden id="noMatches">No matching ideas. Try a wider filter or describe the trip above.</p></section>
+  ${getSetting('promo','')&&state.settings.until>=clockDay()?`<div class="wrap promo"><strong>${esc(state.settings.promo)}</strong> · Through ${esc(state.settings.until)} ${btn('Ask about this offer','idea','soft',state.settings.promo)}</div>`:''}
+  <section class="wrap editorial" id="advice"><div class="photo b3"></div><div><div class="overline">THE PERSONAL TOUCH</div><h2>From a first idea<br>to a <em>real itinerary.</em></h2>
+  ${[['01','Describe the trip','Tell us your dates, who’s coming and what matters to you.'],['02','Compare your favorites','Choose up to four options and request a quote for each.'],['03','Meet your advisor','Your advisor checks supplier rates, answers questions and confirms the details with you.']].map(x=>`<div class="step"><i>${x[0]}</i><div><b>${x[1]}</b><p>${x[2]}</p></div></div>`).join('')}
+  ${btn('Plan a call '+icon('phone'),'call','primary')}</div></section>
+  ${state.settings.reviews?state.testimonials.map(t=>`<blockquote class="wrap">“${esc(t)}”</blockquote>`).join(''):''}
+  <footer><div class="wrap row">© ${new Date().getFullYear()} ${esc(state.settings.brand)} ${btn('Display settings','access')} ${btn('Privacy & terms','privacy')} ${btn('Refer a friend ↗','refer')}</div></footer>`
+}
+function clockDay(){return new Date().toISOString().slice(0,10)}
+function sampleBrief(){
+ const start=new Date()
+ start.setUTCFullYear(start.getUTCFullYear()+1,10,1)
+ const end=new Date(start);end.setUTCDate(8)
+ return {destination:'Bahamas',origin:'Newark',start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),ages:'8, 12',party:'4',style:'Flexible',budget:'5000',preferences:'Family trip with a water park'}
+}
+function compare(){
+ const picked=draft.results.filter(o=>draft.choices.includes(o.title))
+ return `<section class="wrap dashboard">${btn('← Trip options','expand','soft')}<h1>Compare vacations</h1>
+ <div class="compare">${picked.map(o=>`<article class="panel">${art(o.destination,o.style)}<h2>${esc(o.title)}</h2><b>${o.total?cash(o.total)+' estimated':'Quote needed'}</b><p>${esc(o.destination)} · ${esc(o.style)}</p><p>${esc(o.notes)}</p>${btn('Details','detail','soft',draft.results.indexOf(o))}</article>`).join('')}</div>
+ ${picked.length?btn('Request quotes ('+picked.length+')','request','primary'):''}</section>`
+}
+function parseTrip(text){
+ const out={}
+ const match=text.match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d\d?)\s*(?:-|–|to|through)\s*(\d\d?),?\s+(\d{4})/i)
+ if(match){
+  const month='JanFebMarAprMayJunJulAugSepOctNovDec'.toLowerCase().indexOf(match[1].slice(0,3).toLowerCase())/3+1
+  const iso=n=>[match[4],String(month).padStart(2,'0'),n.padStart(2,'0')].join('-')
+  out.start=iso(match[2]);out.end=iso(match[3])
+ }
+ const adults=text.match(/(\d+|two|one) adults?/i),kids=text.match(/(\d+|two|one) (?:kids?|children|child)\b/i)
+ const count=x=>({two:2,one:1}[x?.[1].toLowerCase()]||Number(x?.[1]||0))
+ if(adults&&kids)out.party=String(count(adults)+count(kids))
+ if(/adults only/i.test(text))out.ages='Adults only'
+ const ages=text.match(/(?:ages?|aged)\s+(\d{1,2}(?:(?:\s*,\s*|\s+and\s+)\d{1,2})*)/i)
+ if(ages)out.ages=ages[1].replace(/ and /gi,', ')
+ const airport=text.match(/\bfrom ([A-Za-z ]{2,32}?)(?: to | for | on | in |[,.]|$)/i)
+ if(airport)out.origin=airport[1]
+ const money=text.match(/\$([\d,]+)/)
+ if(money)out.budget=money[1].replaceAll(',','')
+ return out
+}
+document.addEventListener('input',event=>{
+ if(!event.target.closest('#filters'))return
+ const f=Object.fromEntries(new FormData($('#filters')))
+ for(const card of document.querySelectorAll('.postcard')){
+  card.hidden=['name','type','season'].some(k=>f[k]!=='All'&&card.dataset[k]!==f[k])||!!(f.price&&card.dataset.price&&Number(card.dataset.price)>Number(f.price))
+ }
+ $('#noMatches').hidden=!!$('.postcard:not([hidden])')
+})
+
 function conversation(){
   return `<div class="row"><b>${icon('sparkle')} Trip planner</b><div class="tools">${page==='plan'?btn('Start over','reset'):sym('expand','expand','Expand chat')}${sym('minus','collapse','Minimize')}</div></div>
    <div class="history" aria-live="polite">${draft.history.length?draft.history.map(([who,msg])=>`<p class="${who}">${esc(msg)}</p>`).join(''):'<p>Where would you like to go? Tell me about your dates, travelers and must-haves.</p>'}</div>
@@ -97,7 +181,7 @@ function details(){
   return panel('Your trip details',form('options',
     field('destination','Destination or “Anywhere”','text',b.destination,true)+field('origin','Departing from','text',b.origin,true)+
     field('start','Departure','date',b.start,true)+field('end','Return','date',b.end,true)+field('party','Travelers','number',b.party,true)+
-    field('ages','Child ages or “Adults only”','text',b.ages,true)+select('style','Trip type',styles,styles.find(x=>x.toLowerCase()===b.style?.toLowerCase()))+
+    field('ages','Child ages or “Adults only”','text',b.ages,true)+select('style','Trip type',styles.filter(enabled),styles.find(x=>x.toLowerCase()===b.style?.toLowerCase()))+
     field('budget','Budget in USD (optional)','number',b.budget)+area('preferences','Must-haves and preferences',b.preferences)+
     field('loyalty','Reward programs (no IDs)','text',b.loyalty)+
     field('flexibility','Alternate airports or dates','text',b.flexibility)+
@@ -107,14 +191,14 @@ function details(){
 function options(){
   return `<div class="row"><h2>Trip options</h2>${btn('Edit details','edit','soft')}</div>
     ${draft.results.length?'':empty('No verified match in the library yet. Your advisor can check suppliers for this exact trip.')}
-    ${draft.results.map((o,i)=>`<article class="panel">${photo(o.style)}<h3>${esc(o.title)}</h3><p>${esc(o.notes)}</p>
+    ${draft.results.map((o,i)=>`<article class="panel">${art(o.destination,o.style)}<h3>${esc(o.title)}</h3><p>${esc(o.notes)}</p>
       <b>${o.total?cash(o.total)+' estimated total':'Ask for current pricing'}</b>
       ${o.total>Number(draft.brief.budget)&&draft.brief.budget?'<p>Above your budget</p>':''}
-      <p>${source(o.source)} · ${date(o.checked)}</p>
+      <p>${state.demo?'Illustrative offer':'Advisor review required'}</p>
       ${btn(draft.choices.includes(o.title)?'✓ Selected':'Select for quote','choose','primary',i)}
       ${btn('Details','detail','soft',i)}${btn(icon('heart')+(state.favorites.includes(o.title)?' Saved':' Save'),'favorite','soft',o.title)}
     </article>`).join('')}
-    ${btn(draft.choices.length?'Request quotes ('+draft.choices.length+')':'Request a custom quote','request','primary')}`
+    ${draft.choices.length>1?btn('Compare selected','go','soft','compare'):''}${suggestions()}${btn(draft.choices.length?'Request quotes ('+draft.choices.length+')':'Request a custom quote','request','primary')}`
 }
 function requestQuote(){
   dialog('Request a quote',`<p>${esc(draft.choices.join(' • ')||'Custom vacation')} · ${esc(draft.brief.destination)}</p>`+
@@ -124,14 +208,21 @@ function requestQuote(){
     empty(state.demo?'Demo only. No email or booking will be sent.':'An advisor will confirm pricing. Do not include passport or payment details.'),'Submit request'))
 }
 function render(){
+  state.templates??=[]
+  state.promotions??=[]
+  state.slots??=[]
+  state.favorites??=[]
+  state.library??=[]
   page=location.hash.slice(1)||'home'
+  document.body.dataset && (document.body.dataset.page=page)
   header()
   aside.innerHTML=''
-  if(page==='plan'){
+  if(page==='compare'&&draft.results)main.innerHTML=compare()
+  else if(page==='plan'){
     main.innerHTML=`<div class="wrap plan"><section class="panel thread">${conversation()}</section><div>${draft.results?options():details()}</div></div>`
   }else if(page==='detail'&&draft.results?.[draft.index]){
     const item=draft.results[draft.index]
-    main.innerHTML=`<div class="wrap narrow">${btn('← All options','expand','soft')}${photo(item.style)}
+    main.innerHTML=`<div class="wrap narrow">${btn('← All options','expand','soft')}${art(item.destination,item.style)}
       <h1>${esc(item.title)}</h1><p>${esc(item.notes)}</p>
       ${form('extras',area('extras','Customize meals, activities and transfers',draft.brief.extras),'Update package')}
       ${state.settings.sharing?btn('Share this idea','share','soft',item.title):''}</div>`
@@ -153,9 +244,87 @@ function go(target){
 
 
 let tab='Overview'
+
+const categoryList=['Hotel','Resort','Cruise','Adventure','Flights','Transfers','Cars','Rail','Activities','Packages','Insurance','Weather','Attractions','Safety','Entry requirements','Local costs']
+function customize(){
+ const s=state.settings
+ return panel('Public homepage',form('settings',
+  field('brand','Business name','text',s.brand,true)+field('kicker','Headline label','text',s.kicker)+
+  area('intro','Welcome message',s.intro)+select('cover','Cover photograph',['Sailboat','Island bay'],s.cover)+
+  select('featured','First destination',[...new Set(places.map(p=>p[0]))],s.featured)+
+  field('promo','Public promotion','text',s.promo)+field('until','Promotion ends','date',s.until)+
+  ['appointments','reviews','sharing'].map(k=>tick(k,'Allow '+k,s[k])).join('')+
+  (state.demo&&!state.preview?tick('uploads','Allow fictional attachments',s.uploads):'')+
+  '<details class="wide"><summary>Research categories to exclude</summary>'+categoryList.map(k=>tick('hide'+k,k,!enabled(k))).join('')+'</details>',
+  'Save preferences'))
+}
+const running=t=>!['Completed','Canceled'].includes(t.status)
+function deadlines(t){
+ return [[t.brief.start,'Departure'],[t.booking.cancel,'Cancellation cutoff'],[t.booking.deadline,'Payment due'],[t.slot?.slice(0,10),'Consultation'],...(t.tasks||[]).filter(o=>!o.done).map(o=>[o.date,o.title])]
+ .filter(([d])=>d).sort(([a],[b])=>a.localeCompare(b))
+}
+function urgency(t){
+ if(!running(t))return '9999'
+ return deadlines(t)[0]?.[0]||'9998'
+}
+function overview(queue){
+ const trips=state.trips.filter(running),today=clockDay()
+ const due=trips.flatMap(t=>deadlines(t).map(([d,title])=>({d,title,t}))).sort((a,b)=>a.d.localeCompare(b.d))
+ const drops=state.alerts.filter(a=>a.event.includes('drop'))
+ const urgent=due.filter(x=>x.d<=today)
+ const cards={
+  Briefing:panel('Daily briefing',`<small>${esc(today)} · UTC</small><p>${trips.filter(t=>t.status==='New inquiry').length} new inquiries · ${urgent.length} items due or past due · ${drops.length} price alerts</p>`+
+   rows(due.slice(0,6),x=>btn(esc(x.d+' · '+x.title+' · '+x.t.name),'trip','line',x.t.id),'No pending deadlines.')),
+  Watchlist:panel('Price watchlist',rows(trips.filter(t=>t.observations.length||t.booking.watch),t=>btn(esc(t.name)+' · '+esc(t.brief.destination)+' · '+(t.observations.length?cash(t.observations.at(-1).total):'Awaiting first price'),'trip','line',t.id),'Record a price in an inquiry to start a watch.')),
+  Updates:panel('Recent updates',rows(state.alerts.slice(0,10),a=>btn(esc(a.event)+' · '+date(a.time),'trip','line',a.trip))+btn('Dismiss updates','clear','soft')),
+  Inquiries:queue,
+  Assistant:panel('Private assistant',form('assistant',area('prompt','Ask about trips or deadlines','',true),'Ask assistant')+empty('Answers are for review. No changes are made.'))
+ }
+ const keys=Object.keys(cards)
+ const order=[...new Set([...(localStorage.layout||'').split(','),...keys])].filter(k=>keys.includes(k))
+ return `<div class="metrics">${[['Active trips',trips.length],['Booked',trips.filter(t=>t.status==='Booked').length],['Due now',urgent.length]].map(([k,v])=>panel(k,'<strong>'+v+'</strong>')).join('')}</div><div class="widgets">${order.map((k,i)=>`<div class="widget"><div class="moves">${i?btn('↑','upWidget','soft',k):''}${i<order.length-1?btn('↓','downWidget','soft',k):''}</div>${cards[k]}</div>`).join('')}</div>`
+}
+function toolsPanel(){
+ return panel('Reusable templates',removable('templates',x=>`<div><b>${esc(x.title)}</b> · ${esc(x.kind)}<p>${esc(x.text)}</p></div>`)+
+  form('template',field('title','Template name','text','',true)+select('kind','Use for',['Message','Proposal','Itinerary'])+area('text','Template text','',true),'Save template'))+
+  panel('Private supplier promotions',removable('promotions',o=>`<div><b>${esc(o.title)}</b> · ${o.until<clockDay()?'Expired':'Ends'} ${esc(o.until)}<p>${esc(o.eligibility)}</p></div>`)+form('promotion',field('title','Offer','text','',true)+field('until','Ends','date','',true)+area('eligibility','Who qualifies?','',true),'Save promotion'))
+}
+function diagnostics(){
+ const h=state.health||{}
+ const rows=[['Process uptime',h.uptime===undefined?'Browser preview':Math.floor(h.uptime/60)+' minutes'],['Primary AI',h.models?.[0]],['Backup AI',h.models?.[1]],['Travel feed',h.research],['Watch feed',h.watch],['Email',h.mail],['Last backup',h.backup||'No snapshot recorded'],['AI calls today',h.daily??0],['Daily limit',h.limit??0],...Object.entries(h.metrics||{})]
+ return panel('Service status',empty('Configuration and process counters. Provider billing is tracked separately.')+rows.map(([k,v])=>`<div class="line">${esc(k)}<b>${typeof v==='boolean'||v===undefined?(v?'Configured':'Off'):esc(v)}</b></div>`).join(''))
+}
+function insertTemplates(kind){
+ if(!state.agent)return ''
+ return (state.templates||[]).map((x,i)=>x.kind===kind?btn('Use '+esc(x.title),'useTemplate','soft',i):'').join('')
+}
+function itinerary(t){
+ const b=t.booking
+ const days=(b.itinerary||'').split('\n').filter(Boolean)
+ const payment=/^https:\/\//i.test(b.payment||'')?`<a class="primary" rel="noreferrer" target="_blank" href="${esc(b.payment)}">Pay supplier ↗</a>`:''
+ const routes=days.map((line,i)=>{
+   const [text,location]=line.split('|')
+   const d=new Date(t.brief.start+'T12:00:00Z')
+   d.setUTCDate(d.getUTCDate()+i)
+   return `<details class="day"><summary>Day ${i+1} · ${esc(d.toISOString().slice(0,10))}</summary><p>${esc(text)}</p>${location?`<a target="_blank" rel="noreferrer" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(location.trim())}">Map · ${esc(location)} ↗</a>`:''}</details>`
+ }).join('')
+ return payment+routes
+}
+function emailLogin(){
+ dialog('Email sign-in',form('password',field('email','Email','email','',true)+field('password','Password · 12+ characters','password','',true)+
+ '<details class="wide"><summary>Create account or reset password</summary><p>Enter your email above and request a verification code. Enter your new password and code, then continue.</p>'+btn('Email a code','sendCode','soft')+field('code','Code from your email')+'<p id="codeStatus"></p></details>','Continue'))
+}
+function suggestions(){
+ const target=draft.brief.destination?.toLowerCase().replace(/^the /,'')
+ if(!target||target==='anywhere')return ''
+ const other=[...new Set(state.library.filter(o=>o.destination&&o.destination.toLowerCase()!==target&&enabled(o.style[0].toUpperCase()+o.style.slice(1))).map(o=>o.destination))]
+ return other.length?group('Optional destinations',other.slice(0,4).map(dest=>btn(esc(dest),'alternative','soft',dest)).join('')):''
+}
+
+
 function workspace(){
   if(!state.email)return `<div class="wrap narrow"><h1>My trips</h1><p>Sign in with the email from your request to review proposals, messages and travel documents.</p>${btn('Sign in','account','primary')}</div>`
-  const tabs=state.agent?['Overview','Inquiries','Suppliers','Calendar','Finances','Knowledge','Settings']:['My trips','Favorites']
+  const tabs=state.agent?['Overview','Inquiries','Suppliers','Calendar','Finances','Templates','Knowledge','Settings','Status']:['My trips','Favorites']
   if(!tabs.includes(tab))tab=tabs[0]
   return `<div class="wrap dashboard"><div class="row"><h1>${state.agent?'Advisor workspace':'My trips'}</h1>
     ${btn(state.agent?'＋ New inquiry':'Plan a trip','reset','primary')}</div>
@@ -170,21 +339,21 @@ function removable(key,label){
   return rows(state[key],(o,i)=>`<div class="line">${label(o)}${btn('Remove','remove','soft',key+':'+i)}</div>`)
 }
 function section(){
-  const trips=state.trips
+  const trips=state.agent?[...state.trips].sort((a,b)=>urgency(a).localeCompare(urgency(b))):state.trips
   const queue=panel(state.agent?'Client inquiries':'Requests','<input id="filter" type="search" placeholder="Find by traveler, destination or status" aria-label="Filter inquiries">'+rows(trips,t=>btn(`<span>${esc(t.name)} · ${esc(t.brief.destination)}<small>${esc(t.brief.start)} · ${esc(t.brief.party)} travelers</small></span><b>${esc(t.status)} →</b>`,'trip','line',t.id),'No requests yet. Start a trip to create one.'))
   switch(tab){
-    case 'Overview':return `<div class="metrics">${[['Inquiries',trips.length],['Booked',trips.filter(t=>t.status==='Booked').length],['Alerts',state.alerts.length]].map(([k,v])=>panel(k,'<strong>'+v+'</strong>')).join('')}</div>`+
-      panel('Price watchlist',rows(trips.filter(t=>t.observations.length),t=>btn(esc(t.name)+' · '+esc(t.brief.destination)+' · '+cash(t.observations.at(-1).total),'trip','line',t.id),'Record a comparable price in an inquiry to begin tracking.'))+
-      panel('Recent updates',rows(state.alerts.slice(0,10),a=>btn(esc(a.event)+' · '+date(a.time),'trip','line',a.trip))+btn('Dismiss updates','clear','soft'))+queue
+    case 'Overview':return overview(queue)
+    case 'Status':return diagnostics()
+    case 'Templates':return toolsPanel()
     case 'Suppliers':return panel('Directory',removable('suppliers',o=>`<div><b>${esc(o.title)}</b> ${source(o.url)}<p>${esc(o.notes)}</p></div>`))+
       panel('Add supplier',form('supplier',field('title','Company','text','',true)+field('url','HTTPS booking link','url')+area('notes','Destinations, specialties and benefits'),'Save supplier'))
     case 'Calendar':return panel('Schedule · UTC',rows(trips.flatMap(t=>[t.slot&&'Call '+t.slot,
-      'Departure '+t.brief.start,'Return '+t.brief.end,t.booking.deadline&&'Payment '+t.booking.deadline,t.booking.cancel&&'Cancel by '+t.booking.cancel,...t.tasks.map(x=>x.title+' '+x.date)].filter(Boolean).map(e=>[e,t])),([e,t])=>btn(esc(e+' · '+t.name),'trip','line',t.id)))+
+      'Departure '+t.brief.start,'Return '+t.brief.end,t.booking.deadline&&'Payment '+t.booking.deadline,t.booking.cancel&&'Cancel by '+t.booking.cancel,...t.tasks.filter(x=>!x.done).map(x=>x.title+' '+x.date)].filter(Boolean).map(e=>[e,t])),([e,t])=>btn(esc(e+' · '+t.name),'trip','line',t.id)))+
       panel('Consultation availability',rows(state.allSlots,(s,i)=>`<p>${esc(s)} ${state.slots.includes(s)?btn('Remove','remove','soft','slots:'+i):'Reserved or past'}</p>`)+form('slot',field('slot','Start time · UTC','datetime-local','',true),'Add availability'))
     case 'Finances':{
       const sum=k=>state.ledger.reduce((s,o)=>s+(o.kind===k?o.total:0),0)
-      return panel('Manual ledger · USD',`<h3>Net ${cash(sum('Commission')-sum('Expense'))}</h3><p>Commissions ${cash(sum('Commission'))} · Expenses ${cash(sum('Expense'))}</p>`+
-        removable('ledger',o=>esc(o.kind+' · '+o.title)+' '+cash(o.total))+form('record',select('kind','Type',['Commission','Expense'])+field('title','Memo','text','',true)+field('total','Amount','number','',true),'Add record'))
+      return panel('Manual ledger · USD',`<h3>Net ${cash(sum('Commission')-sum('Expense'))}</h3><p>Expected ${cash(sum('Expected commission'))} · Received ${cash(sum('Commission'))} · Expenses ${cash(sum('Expense'))}</p>`+
+        removable('ledger',o=>esc(o.kind+' · '+o.title)+' '+cash(o.total))+form('record',select('kind','Type',['Commission','Expected commission','Expense'])+field('title','Memo','text','',true)+field('total','Amount','number','',true),'Add record'))
     }
     case 'Knowledge':return panel('Research library',removable('knowledge',e=>`<div>${esc(e.title)} · ${e.public?'Public':'Private'} · ${source(e.source)}<p>${esc(e.notes)}</p></div>`))+
       panel('Verify a travel source',form('entry',field('title','Property or experience','text','',true)+field('destination','Destination','text','',true)+
@@ -192,16 +361,16 @@ function section(){
         '<details class="wide"><summary>Optional exact package price</summary>'+field('total','USD','number')+field('expires','Valid through','date')+
         field('origin','Departure')+field('party','Travelers','number')+field('ages','Child ages / Adults only')+field('start','Start','date')+field('end','End','date')+'</details>'+
         tick('verified','Source checked by me')+tick('public','Authorized for public display'),'Save source'))
-    case 'Settings':return panel('Agency preferences',form('settings',field('brand','Business name','text',state.settings.brand,true)+['appointments','sharing','reviews','uploads'].map(k=>tick(k,k,state.settings[k])).join(''),'Save preferences'))+
+    case 'Settings':return customize()+
         panel('Review moderation',rows(trips.filter(t=>t.review),t=>`<p>${esc(t.review)} ${btn(t.published?'Hide':'Publish','publish','soft',t.id)}</p>`))
-    case 'Favorites':return panel('Saved ideas',rows(state.favorites,v=>btn(esc(v)+' ×','favorite','soft',v)))+btn('Refer a friend','refer','primary')
+    case 'Favorites':return panel('Saved ideas',rows(state.favorites,v=>btn(esc(v),'savedIdea','soft',v)+btn('Remove','favorite','soft',v)))+btn('Refer a friend','refer','primary')
     default:return queue
   }
 }
 function quoteCard(t,q){
   return `<article><h3>${cash(q.total)} · ${esc(q.decision)}</h3><p>${esc(q.details)}</p>
     <small>Valid through ${esc(q.expires)} · Subject to supplier confirmation</small>
-    <a class="soft" href="/api/file/${t.id}/${q.id}">Download PDF</a>
+    ${state.preview?btn('Print proposal','print','soft',q.id):`<a class="soft" href="/api/file/${t.id}/${q.id}">Download PDF</a>`}
     ${!state.agent&&q===t.quotes.at(-1)&&t.status==='Quote ready'?btn('Accept proposal','decision','primary','Accepted')+btn('Decline','decision','soft','Declined')+empty('Acceptance asks your advisor to proceed. Your booking requires separate confirmation.'):''}</article>`
 }
 const group=(name,body,open=false)=>`<details class="panel" ${open?'open':''}><summary>${name}</summary>${body}</details>`
@@ -213,10 +382,10 @@ function history(t){
     const series=obs.filter(o=>o.basis===key), last=series.at(-1)
     const low=series.reduce((a,b)=>a.total<=b.total?a:b)
     const prior=series.find(o=>o.time.slice(0,10)===String(Number(last.time.slice(0,4))-1)+last.time.slice(4,10))
-    const prices=series.map(x=>x.total)
+    const prices=series.map(x=>Number(x.total))
     const high=Math.max(...prices)
     const chart=series.length<2?'':'<svg class="chart" role="img" aria-label="Recorded USD price history" viewBox="0 0 330 90"><polyline fill="none" stroke="#159783" stroke-width="3" points="'+prices.map((n,i)=>[6+318*i/(prices.length-1),80-68*(n-low.total)/Math.max(1,high-low.total)].join(',')).join(' ')+'"/></svg>'
-    const savings=t.booking.watch===key?t.booking.paid-last.total-t.booking.penalty:0
+    const savings=t.booking.watch===key&&t.booking.cancel>clockDay()?t.booking.paid-last.total-t.booking.penalty:0
     const prediction=t.outlooks?.find(x=>x.basis===key)?.forecast
     const note=prediction?.reason||(!prediction?'Insufficient data':
       'Estimated '+cash(prediction.low)+'–'+cash(prediction.high)+' on '+prediction.date+
@@ -236,12 +405,14 @@ function advisor(t){
       field('price','Base USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport')+field('departure','Departure date','date')+
       field('transfer','Ground transport USD','number')+field('credit','Confirmed reward credit USD','number')+field('loyalty','Rewards used')+area('description','Components and dates')+area('terms','Refunds and cancellation'),'Record offer'),true)+
     group('Price history & rebooking',history(t)+form('observe',field('basis','Comparable reference','text',b.watch,true)+field('source','Source','text','',true)+area('terms','Dates, occupancy, room, fees and terms (leave blank to reuse)')+field('total','All-in USD','number','',true),'Log price'))+
-    group('Manage reservation',form('extract','<label>Selected confirmation (.eml, PDF, text)<input type="file" name="file" accept=".eml,.pdf,.txt" required></label>','Extract for review')+form('booking',select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
-      field('confirmation','Supplier confirmation','text',b.confirmation)+area('itinerary','Client itinerary',b.itinerary)+field('deadline','Final payment date','date',b.deadline)+
+    group('Manage reservation',insertTemplates('Itinerary')+(state.preview?'':form('extract','<label>Selected confirmation (.eml, PDF, PNG, JPEG or text)<input type="file" name="file" accept=".eml,.pdf,.txt,.png,.jpg,.jpeg" required></label>','Extract for review'))+form('booking',select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
+      field('confirmation','Supplier confirmation','text',b.confirmation)+area('itinerary','One day per line · activity | map location',b.itinerary)+field('deadline','Final payment date','date',b.deadline)+
       field('balance','Client balance USD','number',b.balance)+field('cancel','Cancellation cutoff','date',b.cancel)+field('paid','Original total USD','number',b.paid)+
+      field('payment','Approved payment link','url',b.payment)+field('alternative','Alternative reference','text',b.alternative)+
+      field('frequency','Hours between checks (1–168)','number',b.frequency||24)+field('threshold','Minimum drop USD','number',b.threshold)+
       field('watch','Feed reference','text',b.watch)+field('target','Target price','number',b.target)+field('penalty','Rebooking penalties USD','number',b.penalty)+
       area('group','Travelers and individual expenses · private',b.group)+area('notes','Agent notes',b.notes),'Update reservation'))+
-    group('Timeline & follow-ups',t.timeline.map(x=>`<p>${date(x.time)} · ${esc(x.event)}</p>`).join('')+form('task',field('title','Task','text','',true)+field('date','Due','date','',true),'Schedule follow-up')+btn('Erase inquiry','erase','soft'))
+    group('Timeline & follow-ups',t.timeline.map(x=>`<p>${date(x.time)} · ${esc(x.event)}</p>`).join('')+(t.tasks||[]).map((x,i)=>btn(esc((x.done?'✓ ':'○ ')+x.title+' · '+x.date),'toggleTask','line',i)).join('')+form('task',field('title','Task','text','',true)+field('date','Due','date','',true),'Schedule follow-up')+btn('Erase inquiry','erase','soft'))
 }
 function tripView(t){
   return btn('← Back to list','back','soft')+`<h2>${esc(t.name)} · ${esc(t.status)}</h2>
@@ -249,9 +420,9 @@ function tripView(t){
     ${Object.entries(t.brief).filter(([,v])=>v).map(([k,v])=>`<div class="line"><b>${esc(k)}</b> ${esc(v)}</div>`).join('')}
     ${t.slot?'<p>Consultation · '+date(t.slot)+'</p>':''}`)}
     ${state.agent?advisor(t):btn('Reuse these details','reuse','soft')}</div><div>
-    ${panel('Proposals',rows([...t.quotes].reverse(),q=>quoteCard(t,q),'Waiting for a verified quote.')+(state.agent?form('quote',field('total','Package USD','number','',true)+field('expires','Valid through','date','',true)+area('details','Included services and terms','',true),'Publish proposal'):''))}
-    ${panel('Messages',rows(t.messages,m=>`<p><b>${esc(m.sender)}</b> · ${date(m.time)}<br>${esc(m.text)}</p>`)+form('message',area('text','Message','',true),'Send message')+btn('Refresh','refresh','soft'))}
-    ${panel('Itinerary & files',`<p>${esc(t.booking.itinerary)}</p><p>${esc(t.booking.confirmation)}</p>${t.booking.deadline?'Balance '+cash(t.booking.balance)+' due '+esc(t.booking.deadline):''}
+    ${panel('Proposals',rows([...t.quotes].reverse(),q=>quoteCard(t,q),'Waiting for a verified quote.')+(state.agent?insertTemplates('Proposal')+form('quote',field('total','Package USD','number','',true)+field('expires','Valid through','date','',true)+area('details','Included services and terms','',true),'Publish proposal'):''))}
+    ${panel('Messages',rows(t.messages,m=>`<p><b>${esc(m.sender)}</b> · ${date(m.time)}<br>${esc(m.text)}</p>`) +insertTemplates('Message')+(state.agent?btn('Draft follow-up','writeDraft','soft')+btn('Save draft','saveDraft','soft'):'')+form('message',area('text','Message',state.agent?t.draft||'':'',true),'Send message')+btn('Refresh','refresh','soft'))}
+    ${panel('Itinerary & files',itinerary(t)+`<p>${esc(t.booking.confirmation)}</p>${t.booking.deadline?'Balance '+cash(t.booking.balance)+' due '+esc(t.booking.deadline):''}
       ${t.documents.map(d=>`<a class="soft" href="/api/file/${t.id}/${d.id}">${esc(d.name)}</a>`).join('')}
       ${state.agent&&state.settings.uploads?btn('Share document','document','soft'):''}`)}
     ${!state.agent&&state.settings.reviews&&t.status==='Completed'?panel('Your review',form('review',area('review','Public testimonial · no personal details',t.review,true),'Submit for approval')):''}
@@ -277,7 +448,7 @@ async function ask(text){
   try{
     reply=await api('ask',{text})
     if(current!==draft)return
-    Object.assign(draft.brief,reply.fields)
+    Object.assign(draft.brief,reply.fields,parseTrip(text))
     draft.brief.preferences=[draft.brief.preferences,text].filter(Boolean).join('\n').slice(-1500)
   }catch(e){reply={reply:e.message}}
   if(current!==draft)return
@@ -296,13 +467,78 @@ function upload(shared){
 }
 async function click(a,v){
   switch(a){
+    case 'enablePush':case 'disablePush':{
+      if(!('serviceWorker' in navigator&&'PushManager' in window))return notify('This device does not support web push.')
+      const reg=await navigator.serviceWorker.ready
+      let sub=await reg.pushManager.getSubscription()
+      if(a==='enablePush'){
+        const padded=state.push.replaceAll('-','+').replaceAll('_','/')
+        sub=sub||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(padded),ch=>ch.charCodeAt(0))})
+      }else{
+        if(sub)await sub.unsubscribe()
+        sub=null
+      }
+      await change('push',{subscription:sub});modal.close();return notify('Notifications updated')
+    }
+    case 'wipe':if(state.preview&&confirm('Remove sample records in this browser?')){localStorage.removeItem('sample');sessionStorage.removeItem('draft');location.assign('/')}return
+    case 'print':{
+      const quote=trip().quotes.find(q=>q.id===v)
+      const popup=window.open('','_blank')
+      if(!popup)return notify('Allow a new tab to print')
+      popup.document.body.textContent='FareSight · Demo proposal\n'+trip().brief.destination+'\n'+cash(quote.total)+' · Valid through '+quote.expires+'\n\n'+quote.details
+      popup.document.body.style.whiteSpace='pre-line'
+      popup.print();return
+    }
+    case 'savedIdea':{
+      const idea=state.library.find(o=>o.title===v)
+      return reset({destination:idea?.destination||'',preferences:v})
+    }
+    case 'sample':return reset(sampleBrief())
+    case 'access':return dialog('Display settings',btn('Larger text','size','soft')+btn('Reduce motion','motion','soft')+btn('Light or dark mode','theme','soft'))
+    case 'size':case 'motion':localStorage[a]=document.body.classList.toggle(a);return
+    case 'slide':slide=1-slide;$('.vista').classList.toggle('island');$('.counter').textContent='0'+(slide+1)+'   ━━━   02';return
+    case 'saved':tab='Favorites';active='';return go('trips')
+    case 'openTrip':active=v;return go('trips')
+    case 'jump':modal.close();if(page!=='home')go('home');setTimeout(() => $('#'+v)?.scrollIntoView(),80);return
+    case 'filters':$('#filters').hidden=!$('#filters').hidden;return
+    case 'place':{
+      const [destination,preferences,style]=places[v]
+      return reset({destination,style,preferences,budget:$('#filters input')?.value||''})
+    }
+    case 'upWidget':case 'downWidget':{
+      const keys=['Briefing','Watchlist','Updates','Inquiries','Assistant']
+      const order=[...new Set([...(localStorage.layout||'').split(','),...keys])].filter(k=>keys.includes(k))
+      const i=order.indexOf(v),j=i+(a==='upWidget'?-1:1)
+      ;[order[i],order[j]]=[order[j],order[i]]
+      localStorage.layout=order.join(',');break
+    }
+    case 'toggleTask':await change('toggleTask',{index:Number(v)});break
+    case 'emailLogin':return emailLogin()
+    case 'sendCode':{
+      const el=$('#codeStatus')
+      try{await api('code',{email:modal.querySelector('[name=email]').value});el.textContent='Check your email for a code.'}
+      catch(e){el.textContent=e.message}
+      return
+    }
+    case 'alternative':draft.brief.destination=v;draft.results=null;draft.choices=[];draft.brief.style='Flexible';break
+    case 'writeDraft':{
+      const f=$('[data-op=message] textarea')
+      if(f.value&&!confirm('Replace current draft?'))return
+      const result=await api('assistant',{mode:'message',prompt:'Draft a short traveler follow-up. Do not promise availability.'})
+      f.value=result.text;f.focus();return
+    }
+    case 'saveDraft':await change('draft',{text:$('[data-op=message] textarea').value});return notify('Draft saved privately')
+    case 'useTemplate':{
+      const obj=state.templates[v], el=$(({Message:'[data-op=message] textarea',Proposal:'[name=details]',Itinerary:'[name=itinerary]'})[obj.kind])
+      el.value+=obj.text;el.focus();return
+    }
     case 'theme':document.body.classList.toggle('dark');localStorage.dark=document.body.classList.contains('dark');header();return
     case 'account':rememberForm();return account()
     case 'login':
       state=await api('login',{role:v});active='';openChat=false;modal.close()
       if(v==='logout'){sessionStorage.clear();return location.assign('/')}
       return go('trips')
-    case 'menu':return dialog('Menu',nav('home','Home')+nav('plan','Plan a trip')+nav('trips','My trips')+btn('Talk to an advisor','call'))
+    case 'menu':return dialog('Menu',btn('Discover','jump','','discover')+nav('plan','Plan a trip')+nav('trips','My trips')+btn('How it works','jump','','advice'))
     case 'call':modal.close();draft.history.push(['bot','Enter your trip details, then choose a phone appointment when you request your quote.']);return go('plan')
     case 'go':rememberForm();return go(v)
     case 'close':return modal.close()
@@ -324,6 +560,7 @@ async function click(a,v){
     case 'request':return requestQuote()
     case 'choose':{
       const title=draft.results[v].title
+      if(!draft.choices.includes(title)&&draft.choices.length>=4)return notify('Choose up to four options')
       draft.choices=draft.choices.includes(title)?draft.choices.filter(x=>x!==title):[...draft.choices,title]
       break
     }
@@ -331,7 +568,7 @@ async function click(a,v){
     case 'favorite':if(!state.email)return account();await change(a,{title:v});break
     case 'trip':active=v;break
     case 'back':active='';break
-    case 'tab':active='';tab=v;break
+    case 'tab':active='';tab=v;if(v==='Status')state=await api('state');break
     case 'clear':case 'stop':case 'restart':await change(a);break
     case 'refresh':state=await api('state');break
     case 'decision':await change(a,{value:v,quote:trip().quotes.at(-1).id});break
@@ -355,6 +592,13 @@ async function click(a,v){
 async function submit(f){
   const data=new FormData(f), values=Object.fromEntries(data), op=f.dataset.op
   if(op==='ask')return ask(values.text)
+  if(op==='password'){
+    state=await api('login',{role:'password',...values});active='';modal.close();return go('trips')
+  }
+  if(op==='assistant'){
+    const result=await api('assistant',values)
+    return dialog(result.generated?'Assistant response':'Workspace summary','<p>'+esc(result.text)+'</p>')
+  }
   if(op==='verify'){state=await api('verify',values);return go('trips')}
   if(op==='extract'){
     const result=await api('extract',data)
@@ -371,9 +615,17 @@ async function submit(f){
     modal.close()
   }else if(op==='options'||op==='extras'){
     Object.assign(draft.brief,values)
-    draft.results=await api('options',{brief:draft.brief})
-    if(op==='extras'){
-      draft.choices=[draft.results[draft.index].title]
+    const previous=draft.results?.[draft.index]?.title
+    const submitButton=f.querySelector('button.primary')
+    const original=submitButton.textContent
+    submitButton.textContent='Checking options…'
+    try{draft.results=await api('options',{brief:draft.brief})}
+    finally{submitButton.textContent=original}
+    if(op==='extras')draft.index=draft.results.findIndex(x=>x.title===previous)
+    draft.choices=draft.choices.filter(title=>draft.results.some(x=>x.title===title))
+    if(op==='extras'&&draft.index<0){save();return go('plan')}
+    if(op==='extras'&&draft.results[draft.index]){
+      draft.choices=[...new Set([draft.results[draft.index].title,...draft.choices])].slice(0,4)
       save()
       return go('plan')
     }
@@ -424,6 +676,7 @@ document.addEventListener('input',e=>{
   }
 })
 window.addEventListener('hashchange',render)
+for(const k of ['size','motion'])document.body.classList.toggle(k,localStorage[k]==='true')
 document.body.classList.toggle('dark',localStorage.dark==='true')
 try{
   state=await api('state')
@@ -431,6 +684,6 @@ try{
   const idea=new URLSearchParams(location.search).get('idea')
   const match=state.library.find(o=>o.title===idea)
   if(match&&page==='home')reset({destination:match.destination,preferences:idea,style:match.style})
-  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
+  if(!state.preview&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')
 }catch(e){notify(e.message)}
 

@@ -48,3 +48,11 @@ Make it easier for a traveler to explain the vacation they want, get realistic s
 Actual agency identity and contact details; supplier access and terms; verified price/availability sources and permitted usage; privacy and consent terms; email sender setup; hosting resource and backup review; clear disclosures for quotes, bookings and insurance; agent testing of all workflows.
 
 See [README.md](README.md) for implemented functionality, operational limits and remaining work.
+
+## Revised operating decisions
+
+Keep the photo-led, modern coastal design. The customer can browse inspiration before starting a conversation. Require confirmation of trip details before presenting offers, show estimated totals only, and allow up to four options per comparison. Show over-budget warnings, keep source URLs in the private workspace and retain explicit permission for copying old trip details. No automatic repeat-booking solicitation.
+
+The agent chooses research categories and public homepage copy, featured destination, cover and promotion. Offer comparison is private. Automated research is advisory. Staff review discrepancies, eligibility and terms before publishing. Scheduled checks support a per-trip interval, threshold, alternative reference and a cutoff on the cancellation date. Only the agent receives price-drop alerts.
+
+Support one agency, a separate private portfolio preview, Google and verified email login for clients, Google with mandatory second factor for the advisor, externally hosted payment links and temporary document extraction. Back up hourly. Use only approved services. Automated deployment stays off until the dedicated hosting credentials and routing are provisioned. See RELEASE.md for the current scope and external prerequisites.

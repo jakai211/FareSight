@@ -24,6 +24,9 @@ from store import DEMO, ROOT, database, fresh, inquiry, read, uid, write
 from engine import candidates, intake, now, research
 from jobs import worker
 from prices import reports
+from operations import push_key,subscription,LIMIT,day
+from services import (CATEGORIES, metrics, overview, password_account, public_records,
+                      request_verification, sources, valid_link, visible)
 
 ORIGIN=os.getenv('ORIGIN','').rstrip('/')
 AGENT=os.getenv('AGENT_EMAIL','').lower()
@@ -55,10 +58,15 @@ async def guard(request,forward):
         bucket=limits[request.client.host,request.url.path]
         while bucket and bucket[0]<time.time()-60:
             bucket.popleft()
-        if len(bucket)>=(6 if request.url.path in ('/api/login','/api/verify','/api/ask','/api/upload') else 80):
+        if len(bucket)>=(6 if request.url.path in ('/api/login','/api/code','/api/verify','/api/ask','/api/upload') else 80):
             return Response(status_code=429)
         bucket.append(time.time())
-    response=await forward(request)
+    metrics['requests']+=1
+    try:
+        response=await forward(request)
+    except Exception:
+        metrics['server_errors']+=1
+        raise
     response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
         'Cache-Control':'no-store' if request.url.path.startswith('/api') else 'no-cache',
         'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"})
@@ -78,21 +86,22 @@ def space(s):
 
 def view(s,w):
     email=s.get('email','')
-    result=dict(demo=DEMO,email=email,agent=s.get('agent',False),settings=w['settings'],
+    result=dict(push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
                 favorites=w['favorites'].get(email,[]),ai=bool(os.getenv('MODEL_URL')),
-                library=[e for e in w['knowledge'] if e['public']],
+                library=[visible(e) for e in public_records(w)],
                 testimonials=[t['review'] for t in w['trips'] if t['published']],trips=[])
     if s.get('agent'):
         for k in ('knowledge','suppliers','ledger','trips','alerts'):
             result[k]=w[k]
-        result['allSlots']=w['slots']
+        result.update(allSlots=w['slots'],health=overview(w),templates=w.get('templates',[]),
+                      promotions=w.get('promotions',[]),categories=CATEGORIES)
         result['trips']=[dict(t,outlooks=reports(t)) for t in w['trips']]
     elif email:
         for t in w['trips']:
             if t['email']==email:
                 item={k:t[k] for k in ('id','name','brief','choices','status','messages','quotes','slot','review','created')}
-                item['booking']={k:v for k,v in t['booking'].items() if k in ('itinerary','deadline','balance','confirmation')}
+                item['booking']={k:v for k,v in t['booking'].items() if k in ('itinerary','deadline','balance','confirmation','payment')}
                 item['documents']=[d for d in t['documents'] if d['shared']]
                 result['trips'].append(item)
     return result
@@ -112,7 +121,18 @@ def state(r:Request,response:Response):
         if w is None:
             w=fresh()
             write(run,space(s),w)
-        return view(s,w)
+        result=view(s,w)
+        if s.get('agent'):
+            result['health'].update(limit=LIMIT,daily=read(run,'meter:'+day()) or 0,backup=read(run,'last-backup'))
+        return result
+
+
+@app.post('/api/code')
+def code(r:Request,data:dict):
+    with database() as run:
+        session(run,r)
+        request_verification(run,str(data.get('email','')).strip().lower(),AGENT)
+    return {'ok':True}
 
 
 @app.post('/api/login')
@@ -126,6 +146,10 @@ def login(r:Request,response:Response,data:dict):
         elif DEMO:
             check(role in ('agent','client'))
             s.update(email='advisor@example.test' if role=='agent' else 'guest@example.test',agent=role=='agent')
+        elif role=='password':
+            email=str(data.get('email','')).strip().lower()
+            password_account(run,email,data,AGENT)
+            s.update(email=email,agent=False)
         else:
             from google.oauth2 import id_token
             from google.auth.transport.requests import Request as GoogleRequest
@@ -156,7 +180,7 @@ def login(r:Request,response:Response,data:dict):
 def ask(r:Request,data:dict):
     with database() as run:
         s=session(run,r)
-        library=read(run,space(s))['knowledge']
+        library=[visible(e) for e in public_records(read(run,space(s)))]
     return intake(str(data.get('text',''))[:2000],library)
 
 
@@ -178,7 +202,19 @@ def brief_data(data):
 def options(r:Request,data:dict):
     with database() as run:
         s=session(run,r)
-        return candidates(read(run,space(s))['knowledge'],brief_data(data))
+        w=read(run,space(s))
+    b=brief_data(data)
+    disabled=w['settings'].get('disabled',[])
+    library=sources(b,disabled)+public_records(w)
+    offers=candidates(library,b)
+    unique={}
+    for item in offers:
+        key=(item['destination'],item['title'])
+        if key in unique and unique[key].get('total')!=item.get('total'):
+            unique[key].pop('total',None)
+        else:
+            unique[key]=visible(item,True)
+    return list(unique.values())
 
 
 def find_trip(w,s,key):
@@ -213,7 +249,13 @@ def command(r:Request,data:dict):
         email=s['email']
         t=None
         event=''
-        if op=='inquiry':
+        if op=='push':
+            check(email and push_key())
+            try:
+                subscription(run,email,data.get('subscription'))
+            except (ValueError,KeyError,TypeError):
+                raise HTTPException(422,'Unsupported notification provider')
+        elif op=='inquiry':
             contact=field('email',200).lower()
             check(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',contact) and field('name') and data.get('consent'),'Enter contact details and confirm permission',422)
             if DEMO:
@@ -227,6 +269,7 @@ def command(r:Request,data:dict):
                 check(w['settings']['appointments'] and field('phone') and field('slot') in view(s,w)['slots'],'Select an available time and enter a phone number',409)
                 t['slot']=field('slot')
             if field('attachment'):
+                check(DEMO,'Attachments disabled')
                 doc=read(run,'upload:'+field('attachment'))
                 check(doc and doc['space']==s['space'] and doc['sid']==r.cookies['sid'])
                 t['documents'].append(dict(id=field('attachment'),name=doc['name'],shared=False))
@@ -238,10 +281,15 @@ def command(r:Request,data:dict):
             fav=w['favorites'].setdefault(email,[])
             title=field('title',150)
             fav.remove(title) if title in fav else fav.append(title)
-        elif op in ('settings','supplier','entry','slot','record','remove','clear'):
+        elif op in ('template','promotion','settings','supplier','entry','slot','record','remove','clear'):
             check(agent)
+            if op=='template':
+                w.setdefault('templates',[]).append(fields('title','text','kind'))
+            if op=='promotion':
+                w.setdefault('promotions',[]).append(fields('title','until','eligibility'))
             if op=='settings':
-                w['settings']=dict(brand=field('brand',45) or 'FareSight',**{k:bool(data.get(k)) for k in ('appointments','sharing','reviews','uploads')})
+                w['settings']=dict(**fields('kicker','intro','featured','cover','promo','until'),
+                    disabled=[k for k in CATEGORIES if data.get('hide'+k)],brand=field('brand',45) or 'FareSight',**{k:bool(data.get(k)) for k in ('appointments','sharing','reviews','uploads')})
             if op=='supplier':
                 check(not field('url') or urlparse(field('url')).scheme=='https','Use an HTTPS link',422)
                 w['suppliers'].append(fields('title','url','notes'))
@@ -259,7 +307,7 @@ def command(r:Request,data:dict):
                 w['ledger'].append(dict(**fields('title','kind'),total=amount('total'),time=now()))
             if op=='remove':
                 key=field('key')
-                check(key in ('suppliers','knowledge','slots','ledger'))
+                check(key in ('suppliers','knowledge','slots','ledger','templates','promotions'))
                 w[key]=[x for x in w[key] if x!=data.get('value')]
             if op=='clear':
                 w['alerts']=[]
@@ -268,6 +316,8 @@ def command(r:Request,data:dict):
             if op=='message':
                 check(field('text'),'Empty message',422)
                 t['messages'].append(dict(text=field('text'),sender='Agent' if agent else 'Traveler',time=now()))
+                if agent:
+                    t['draft']=''
                 event='New message'
             elif op=='decision':
                 check(not agent and t['status']=='Quote ready' and t['quotes'][-1]['id']==field('quote'),'Quote no longer current',409)
@@ -281,7 +331,14 @@ def command(r:Request,data:dict):
                 t.update(review=field('review',600),published=False)
             else:
                 check(agent)
-                if op=='offer':
+                if op=='toggleTask':
+                    index=data.get('index')
+                    check(type(index)==int and 0<=index<len(t['tasks']),'Invalid task',422)
+                    task=t['tasks'][index]
+                    task['done']=not task.get('done')
+                elif op=='draft':
+                    t['draft']=field('text')
+                elif op=='offer':
                     check(amount('credit')<=amount('price')+amount('fees'),'Rewards cannot exceed gross price',422)
                     t['offers'].append(dict(**fields('supplier','terms','benefits','description','origin','departure','loyalty'),
                         price=amount('price'),fees=amount('fees'),transfer=amount('transfer'),credit=amount('credit'),time=now()))
@@ -292,9 +349,11 @@ def command(r:Request,data:dict):
                 elif op=='booking':
                     check(field('status') in ('Researching','Booked','Traveling','Completed','Canceled'))
                     check(field('status')!='Booked' or field('confirmation'),'Enter the supplier confirmation',422)
-                    t['booking']=dict(**fields('confirmation','itinerary','deadline','cancel','group','balance','watch','notes'),
+                    t['booking']=dict(payment=valid_link(field('payment')),frequency=max(1,min(168,amount('frequency') or 24)),
+                                      threshold=amount('threshold'),alternative=field('alternative'),**fields('confirmation','itinerary','deadline','cancel','group','balance','watch','notes'),
                                       paid=amount('paid'),penalty=amount('penalty'),target=amount('target'))
                     t['status']=event=field('status')
+                    t['next_check']=0
                 elif op=='observe':
                     check(amount('total') and field('basis'),'Enter comparable terms',422)
                     basis=field('basis')
@@ -338,7 +397,7 @@ def upload(r:Request,file:UploadFile,trip:str=''):
     with database() as run:
         s=session(run,r)
         w=read(run,space(s))
-        check(w['settings']['uploads'])
+        check(DEMO and w['settings']['uploads'],'Persistent uploads disabled. Use temporary extraction instead.')
         content=file.file.read(5000001)
         check(len(content)<=5000000 and content.startswith((b'%PDF-',b'\xff\xd8\xff',b'\x89PNG\r\n\x1a\n')),'Use a PDF, JPEG or PNG up to 5 MB',422)
         key=uid()
@@ -441,6 +500,43 @@ def confirmation(r:Request,file:UploadFile):
         return extract(raw,file.filename or '')
     except Exception:
         raise HTTPException(422,'Could not read file. Enter details manually.')
+
+
+@app.post('/api/assistant')
+def assistant(r:Request,data:dict):
+    from engine import model
+    with database() as run:
+        s=session(run,r)
+        check(s['agent'])
+        w=read(run,space(s))
+    brief=overview(w)
+    context=[dict(status=t['status'],departure=t['brief']['start'],destination=t['brief']['destination'],
+                  deadline=t['booking'].get('deadline'),tasks=[x.get('date') for x in t['tasks']])
+             for t in w['trips'][:40]]
+    fallback=f"{brief['active']} active trips. {len(brief['deadlines'])} upcoming payment or cancellation deadlines."
+    if data.get('mode')=='message':
+        fallback="Hi! I’m following up on your travel plans. Are there any dates, preferences or questions you'd like me to check before I finalize the options?"
+        context=[]
+    elif not os.getenv('PRIVATE_AI')=='yes':
+        question=str(data.get('prompt','')).lower()
+        if 'payment' in question or 'balance' in question:
+            fallback='\n'.join(t['name']+' · '+t['brief']['destination']+' · $'+str(t['booking']['balance'])+' due '+str(t['booking'].get('deadline','')) for t in w['trips'] if t['booking'].get('balance') and t['status'] not in ('Canceled','Completed')) or 'No recorded balances.'
+        elif 'price' in question:
+            fallback='\n'.join(a['event'] for a in w['alerts'] if 'drop' in a['event']) or 'No open price alerts.'
+        elif 'departure' in question or 'travel' in question:
+            fallback='\n'.join(t['name']+' · '+t['brief']['start']+' · '+t['brief']['destination'] for t in w['trips'] if t['status']=='Booked') or 'No confirmed departures.'
+    try:
+        reply=model(str(data.get('prompt',''))[:600],context) if os.getenv('PRIVATE_AI')=='yes' else ''
+    except Exception:
+        reply=''
+    return dict(text=reply or fallback,generated=bool(reply))
+
+
+@app.get('/healthz')
+def health():
+    with database() as run:
+        run('SELECT 1').fetchone()
+    return {'healthy':True}
 
 
 app.mount('/',StaticFiles(directory='web',html=True))

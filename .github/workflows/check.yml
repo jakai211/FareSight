@@ -16,3 +16,34 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python tests/browser.py
       - run: docker build -t faresight:test .
+      - name: Exercise static preview
+        run: |
+          python preview/build.py /tmp/preview
+          node --check /tmp/preview/site.js
+          docker compose --profile demo config --quiet
+      - name: Container smoke test
+        run: |
+          docker run --rm -d --name faresight-test -e MODE=demo -p 127.0.0.1:8111:8000 faresight:test
+          curl --fail --retry 8 --retry-all-errors --retry-delay 2 http://127.0.0.1:8111/api/state -o /tmp/state.json
+          python -c 'import json; assert json.load(open("/tmp/state.json"))["demo"]'
+          docker stop faresight-test
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FARESIGHT_DEPLOY == 'enabled'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: faresight-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy tested source to the dedicated FareSight receiver
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.FARESIGHT_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.FARESIGHT_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.FARESIGHT_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          git archive HEAD | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy "faresight@$DEPLOY_HOST" "release $GITHUB_SHA"

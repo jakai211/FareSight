@@ -69,7 +69,7 @@ class Workflow(unittest.TestCase):
         self.assertTrue(self.c.get(link).content.startswith(b'%PDF'))
         self.role('agent')
         self.send('booking',422,id=key,status='Booked')
-        self.send('booking',id=key,status='Booked',confirmation='ABC',notes='private',itinerary='Boat trip')
+        self.send('booking',id=key,status='Booked',confirmation='ABC',cancel=BRIEF['start'],notes='private',itinerary='Boat trip')
         self.send('observe',id=key,basis='A',total=2200)
         self.send('observe',id=key,basis='A',total=1900)
         jobs.schedule()
@@ -165,3 +165,90 @@ class Workflow(unittest.TestCase):
         self.send('observe',id=key,basis='A',terms='refundable',total=2300)
         self.send('observe',409,id=key,basis='A',terms='nonrefundable',total=2200)
         self.send('offer',422,id=key,price=500,credit=700)
+
+    def test_advisor_tools(self):
+        self.lead()
+        key=self.role('agent')['trips'][0]['id']
+        self.send('template',title='Family',text='Private template',kind='Proposal')
+        self.send('promotion',title='Private promotion',until=BRIEF['start'],eligibility='Family')
+        self.send('task',id=key,date=BRIEF['start'],title='Review')
+        self.send('toggleTask',id=key,index=0)
+        self.send('draft',id=key,text='Private draft')
+        self.assertTrue(self.get()['trips'][0]['tasks'][0]['done'])
+        self.assertNotIn('Private',str(self.role('client')))
+        self.send('toggleTask',403,id=key,index=0)
+        self.post('assistant',403,prompt='Travel')
+        self.send('draft',403,id=key,text='fail')
+
+    def test_payment_and_watch(self):
+        from unittest.mock import patch
+        self.lead()
+        key=self.role('agent')['trips'][0]['id']
+        with patch.dict(os.environ,PAYMENT_HOSTS='example.test'):
+            self.send('booking',422,id=key,status='Researching',payment='https://other.test/pay')
+            self.send('booking',id=key,status='Booked',confirmation='A',cancel=BRIEF['start'],
+                      payment='https://example.test/pay',threshold=200,watch='X')
+        for price in [3000,2999]:
+            self.send('observe',id=key,basis='X',total=price)
+        jobs.schedule()
+        self.assertFalse(any('drop' in a['event'] for a in self.get()['alerts']))
+        self.send('observe',id=key,basis='X',total=2500)
+        jobs.schedule()
+        self.assertTrue(any('drop' in a['event'] for a in self.get()['alerts']))
+        self.assertEqual(self.role('client')['trips'][0]['booking']['payment'],'https://example.test/pay')
+
+    def test_backup_recovery(self):
+        from unittest.mock import patch
+        import store,operations
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp,patch.object(store,'ROOT',Path(tmp)),patch.object(operations,'BACKUPS',Path(tmp)/'archive'):
+            with store.database() as run:
+                store.write(run,'workspace:agency',{'test':'ok'})
+                store.write(run,'session:secret',{'until':123})
+            operations.backup(force=True)
+            path=next((Path(tmp)/'archive').glob('*.gz'))
+            with self.assertRaises(ValueError):
+                operations.restore(path)
+            with store.database() as run:
+                run('DELETE FROM records')
+            operations.restore(path)
+            with store.database() as run:
+                self.assertEqual(store.read(run,'workspace:agency'),{'test':'ok'})
+                self.assertIsNone(store.read(run,'session:secret'))
+
+    def test_ai_failover_and_cap(self):
+        from unittest.mock import patch
+        import engine, operations
+        with patch.dict(os.environ,MODEL_URL='https://primary.invalid',BACKUP_MODEL_URL='https://backup.invalid'),patch.object(operations,'LIMIT',2),patch.object(engine,'provider',side_effect=[ValueError(), 'Backup answer']) as provider:
+            self.assertEqual(engine.model('test',[]),'Backup answer')
+            self.assertEqual(engine.model('test',[]),'')
+            self.assertEqual(provider.call_count,2)
+
+    def test_redaction_and_categories(self):
+        self.role('agent')
+        self.send('entry',destination='Bahamas',title='A hotel',style='Resort',source='https://supplier.test',verified=True,public=True)
+        public=self.role('client')
+        self.assertNotIn('supplier.test',str(public))
+        self.assertNotIn('source',self.post('options',brief=BRIEF)[0])
+        self.role('agent')
+        self.send('settings',hideResort=True)
+        self.role('client')
+        self.assertFalse(self.post('options',brief=BRIEF))
+
+    def test_password_registration(self):
+        from unittest.mock import patch
+        import services,store,json
+        with patch.object(services,'DEMO',False),patch.dict(os.environ,SMTP_HOST='example.test'):
+            with store.database() as run:
+                email='person@example.test'
+                services.request_verification(run,email,'agent@example.test')
+                raw=run("SELECT payload FROM records WHERE id LIKE 'mail:%'").fetchone()[0]
+                data={'code':json.loads(raw)['code'],'password':'fictional-only-89383'}
+                services.password_account(run,email,data,'agent@example.test')
+                with self.assertRaises(app.HTTPException):
+                    services.password_account(run,email,data,'agent@example.test')
+                data.pop('code')
+                services.password_account(run,email,data,'agent@example.test')
+                with self.assertRaises(app.HTTPException):
+                    services.password_account(run,email,data,email)
+

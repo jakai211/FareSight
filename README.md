@@ -4,7 +4,7 @@ A travel advisor’s workspace and client website. Describe a trip, compare vaca
 
 ![Illustrative tropical coastline](web/bay.webp)
 
-**Development build.** The demo uses fictional inventory. No automatic bookings, card processing or supplier logins. [SPEC.md](SPEC.md) describes the broader product goals.
+**Release candidate.** See [configuration, backups, deployment and release checks](RELEASE.md). The demo uses fictional inventory. No automatic bookings, card processing or supplier logins. [SPEC.md](SPEC.md) describes the broader product goals.
 
 ## Try it locally
 
@@ -47,11 +47,11 @@ Copy .env.example to .env outside source control. Configure a dedicated HTTPS OR
 
 Run `docker compose --profile agency up --build -d`. The private service binds only to 127.0.0.1:8112. The example does not provision a domain, reverse proxy or server. Inspect RAM, disk, CPU, port usage, TLS and existing portfolio routing before deploying on Little Hours. Keep its current router intact. Use a dedicated host rule and volume. Back up database and files together before updates, and test recovery into an isolated staging instance.
 
-### Optional integrations
+### Optional integrations (see RELEASE.md for current defaults)
 
 - MODEL_URL points to one trusted OpenAI-compatible chat completions endpoint, with MODEL_NAME and optional MODEL_KEY. Without it, the app uses local intake rules and keyword retrieval. Public chat uses public sources only. Private research sends the brief and matching sources to the configured model. Review data handling first. No paid travel APIs are required.
 - RESEARCH_CONTACT enables [Wikivoyage guide search](https://www.mediawiki.org/wiki/API:Search) for the destination only. Set a legitimate operator contact. Links are for research, never live prices. Agents can verify public or private sources under Knowledge. Exact public rates need matching dates, origin, party, child ages and a validity date. Demo totals use illustrative math.
-- WATCH_FEED accepts an authorized HTTPS JSON map from a provider you control. Example: `{"package-key":{"usd":2100,"asof":"2027-02-11","disruption":false}}`. The agent sets the reference under Manage reservation. Each key must represent equivalent inventory and terms. The scheduler checks once per minute and records at most one connected price per key per day. Use only with sufficient free quota. No feed means manual observations. No fabricated history or forecasts.
+- WATCH_FEED accepts an authorized HTTPS JSON map from a provider you control. Example: `{"package-key":{"usd":2100,"asof":"2027-02-11","disruption":false}}`. The agent sets the reference under Manage reservation. Each key must represent equivalent inventory and terms. The scheduler checks once per minute and records one observation per matching key at the selected interval. Use only with sufficient free quota. No feed means manual observations. No fabricated history or forecasts.
 - SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and SMTP_FROM enable TLS mail for updates, deadlines, departure and review reminders. The demo never sends mail. Times are UTC. Email imports are selected .eml files, with local plain-text extraction. Agent review is required before saving a reservation.
 
 ## Verification
@@ -67,9 +67,9 @@ python tests/browser.py
 
 ## Before real customer use
 
-This is a working development build. Validate authentication, PostgreSQL, email, file safety, sender reputation, provider rights, time zones, accessibility and mobile behavior in staging. Add upload isolation and malware scanning, abuse controls at the proxy, retention and consent policies, backups, monitoring and a tested recovery procedure. Turn off uploads if appropriate. Do not collect passports or card details.
+This is a working development build. Validate authentication, PostgreSQL, email, file safety, sender reputation, provider rights, time zones, accessibility and mobile behavior in staging. Add upload isolation and malware scanning, abuse controls at the proxy, retention and consent policies, backups, monitoring and a tested recovery procedure. Persistent production uploads are disabled. Do not collect passports or card details.
 
-The generic feed has no bundled live inventory or disruption provider. Automated points optimization, automated alternate-airport searches, automatic mailbox synchronization, screenshot interpretation, vector indexing, personalized insurance products, translated UI and full operational analytics remain outside this build. Current add-ons are requests for an advisor to price. Generated travel imagery illustrates trip styles and does not depict verified properties. Confirm the agency name, advertising policies and real data permissions before launch.
+The generic feed has no bundled live inventory or disruption provider. Automated points optimization, automated alternate-airport searches, automatic mailbox synchronization, automatic interpretation of arbitrary screenshots beyond local OCR, vector indexing, personalized insurance products, translated UI and full operational analytics remain outside this build. Current add-ons are requests for an advisor to price. Generated travel imagery illustrates trip styles and does not depict verified properties. Confirm the agency name, advertising policies and real data permissions before launch.
 
 ## Price comparisons
 

@@ -37,7 +37,7 @@ Object.assign(state,{agent:true,suppliers:[],ledger:[],allSlots:[],slots:[],aler
 render()
 assert(main.innerHTML.includes('Private research'))
 active=''
-for(const key of ['Overview','Calendar','Inquiries','Finances','Settings','Knowledge','Suppliers']){
+for(const key of ['Overview','Calendar','Inquiries','Finances','Settings','Knowledge','Suppliers','Templates','Status']){
  tab=key
  render()
  assert(main.innerHTML.includes('Advisor workspace'))
