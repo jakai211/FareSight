@@ -1,0 +1,9 @@
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+python-multipart>=0.0.20,<1
+httpx>=0.28,<0.29
+reportlab>=4.3,<5
+pyotp>=2.9,<3
+google-auth[requests]>=2.38,<3
+psycopg[binary]>=3.2,<4
+pypdf>=6.1,<7

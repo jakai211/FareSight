@@ -1,0 +1,149 @@
+"""One durable research queue and scheduler per process."""
+import asyncio
+import json
+import os
+import smtplib
+import ssl
+import time
+from datetime import date, timedelta
+from email.message import EmailMessage
+
+import httpx
+
+from store import DEMO, ROOT, database, read, uid, write
+from engine import now, research
+
+
+def deliver(mail):
+    m=EmailMessage()
+    m['From']=os.environ['SMTP_FROM']
+    m['To']=mail['to']
+    m['Subject']='Trip update · '+mail['event']
+    m.set_content(mail['event']+'. Sign in to review your trip. '+os.environ['ORIGIN'])
+    with smtplib.SMTP_SSL(os.environ['SMTP_HOST'],int(os.getenv('SMTP_PORT','465')),context=ssl.create_default_context(),timeout=12) as smtp:
+        smtp.login(os.environ['SMTP_USER'],os.environ['SMTP_PASSWORD'])
+        smtp.send_message(m)
+
+
+def process():
+    with database() as run:
+        for key,payload in run("SELECT id,payload FROM records WHERE id LIKE 'workspace:%'").fetchall():
+            w=json.loads(payload)
+            t=next((x for x in w['trips'] if x['research']=='Queued' or
+                    (x['research']=='Checking sources' and x.get('started',0)<time.time()-120)),None)
+            if t:
+                job=uid()
+                t.update(research='Checking sources',job=job,started=time.time())
+                write(run,key,w)
+                break
+        else:
+            return
+    report=research(t,w)
+    with database() as run:
+        w=read(run,key)
+        for item in w['trips']:
+            if item.get('job')==job:
+                item.update(report=report,research='Ready')
+                write(run,key,w)
+
+
+def alert(run,w,t,event,customer=False):
+    if event in t.setdefault('sent',[]):
+        return
+    t['sent'].append(event)
+    w['alerts'].insert(0,dict(event=event,trip=t['id'],time=now()))
+    address=t['email'] if customer else os.getenv('AGENT_EMAIL')
+    if address and not DEMO:
+        write(run,'mail:'+uid(),dict(to=address,event=event,trip=t['id']))
+
+
+def schedule():
+    today=date.today()
+    feed={}
+    if not DEMO and os.getenv('WATCH_FEED','').startswith('https://'):
+        try:
+            response=httpx.get(os.environ['WATCH_FEED'],timeout=8)
+            response.raise_for_status()
+            feed=response.json()
+        except Exception:
+            feed={}
+    with database() as run:
+        for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'workspace:%'").fetchall():
+            w=json.loads(raw)
+            for t in w['trips']:
+                b=t['booking']
+                if t['status']=='Completed':
+                    if w['settings']['reviews'] and not t['review']:
+                        alert(run,w,t,'How was your vacation? Leave a review',True)
+                    continue
+                if t['status']=='Canceled':
+                    continue
+                if t['status']=='Booked':
+                    for days in (7,1):
+                        if str(today+timedelta(days=days))==t['brief']['start']:
+                            alert(run,w,t,'Departure in '+str(days)+' day(s)',True)
+                for label,deadline in [('Payment',b.get('deadline')),('Cancellation',b.get('cancel'))]+[(task['title'],task['date']) for task in t['tasks']]:
+                    if deadline and str(today)<=deadline<=str(today+timedelta(days=3)):
+                        alert(run,w,t,label+' due '+deadline)
+                ref=b.get('watch')
+                entry=feed.get(ref,{}) if ref and isinstance(feed,dict) else {}
+                history=t['observations']
+                if isinstance(entry,dict) and entry.get('asof')==str(today):
+                    price=entry.get('usd')
+                    if isinstance(price,(int,float)) and 0<price<1e8 and not any(o['basis']==ref and o['time'][:10]==str(today) for o in history):
+                        history.append(dict(basis=ref,total=price,time=now(),source='Connected feed'))
+                    if entry.get('disruption'):
+                        alert(run,w,t,'Check travel disruption for '+str(today))
+                if history:
+                    last=history[-1]
+                    comparable=[o['total'] for o in history[:-1] if o['basis']==last['basis']]
+                    if (b.get('target') and last['total']<=b['target']) or (comparable and last['total']<min(comparable)):
+                        alert(run,w,t,'Review price drop · '+last['time'])
+            write(run,key,w)
+        for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'session:%'").fetchall():
+            session=json.loads(raw)
+            if session['until']<time.time():
+                run('DELETE FROM records WHERE id=?',key)
+                if DEMO:
+                    run('DELETE FROM records WHERE id=?','workspace:'+session['space'])
+        live=set()
+        for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'workspace:%'").fetchall():
+            for trip in json.loads(raw)['trips']:
+                live.update(d['id'] for d in trip['documents'])
+        for path in ROOT.iterdir():
+            if len(path.name)==32 and path.name not in live and path.stat().st_mtime<time.time()-43200:
+                path.unlink()
+                run('DELETE FROM records WHERE id=?','upload:'+path.name)
+
+
+def outbox():
+    if DEMO or not os.getenv('SMTP_HOST'):
+        return
+    with database() as run:
+        rows=run("SELECT id,payload FROM records WHERE id LIKE 'mail:%' LIMIT 10").fetchall()
+    for key,raw in rows:
+        m=json.loads(raw)
+        if m.get('retry',0)>time.time():
+            continue
+        try:
+            deliver(m)
+        except Exception:
+            with database() as run:
+                write(run,key,dict(m,retry=time.time()+600))
+        else:
+            with database() as run:
+                run('DELETE FROM records WHERE id=?',key)
+
+
+async def worker():
+    due=0
+    while True:
+        try:
+            await asyncio.to_thread(process)
+            if time.time()>=due:
+                due=time.time()+60
+                await asyncio.to_thread(schedule)
+            await asyncio.to_thread(outbox)
+        except Exception as exc:
+            print('Worker retry:',type(exc).__name__,flush=True)
+        await asyncio.sleep(1)

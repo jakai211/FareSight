@@ -47,4 +47,4 @@ Make it easier for a traveler to explain the vacation they want, get realistic s
 ## Launch gates
 Actual agency identity and contact details; supplier access and terms; verified price/availability sources and permitted usage; privacy and consent terms; email sender setup; hosting resource and backup review; clear disclosures for quotes, bookings and insurance; agent testing of all workflows.
 
-**Current state:** Specification only; no deployed website, working AI, reservations or verified pricing integrations yet.
+See [README.md](README.md) for implemented functionality, operational limits and remaining work.

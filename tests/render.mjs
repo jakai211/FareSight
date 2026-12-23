@@ -1,0 +1,45 @@
+import fs from 'node:fs'
+import assert from 'node:assert/strict'
+const dummy=()=>{}
+const main={},header={},aside={},modal={close:dummy,showModal:dummy}
+const dom={main,header,aside,dialog:modal,'#toast':{}}
+globalThis.document={querySelector:s=>dom[s],addEventListener:dummy,body:{classList:{toggle:dummy,contains:()=>false}}}
+globalThis.location={hash:'',search:''}
+globalThis.window={addEventListener:dummy}
+globalThis.localStorage={}
+globalThis.sessionStorage={getItem:()=>null}
+let sample={public:true,style:'resort',title:'Test resort',source:'Sample',notes:'Pool',total:1200}
+let mock={email:'',demo:true,favorites:[],library:[sample],trips:[],testimonials:[],settings:{brand:'FareSight',uploads:true,sharing:true}}
+globalThis.fetch=async()=>({ok:true,json:async()=>mock})
+const source=fs.readFileSync('web/site.js','utf8')
+const AsyncFunction=Object.getPrototypeOf(async()=>{}).constructor
+await new AsyncFunction('assert','sample',source+`
+assert(main.innerHTML.includes('Where to'))
+draft.brief={destination:'Bahamas'}
+location.hash='#plan'
+render()
+assert(main.innerHTML.includes('Find options'))
+draft.results=[sample]
+draft.index=0
+render()
+assert(main.innerHTML.includes('Test resort'))
+location.hash='#detail'
+render()
+assert(main.innerHTML.includes('Customize'))
+location.hash='#trips'
+active='x'
+state.trips=[{id:'x',brief:draft.brief,choices:['Example'],booking:{},name:'<test>',tasks:[],messages:[],documents:[],quotes:[],observations:[],offers:[],timeline:[],report:{}}]
+state.email='guest@example.test'
+render()
+assert(main.innerHTML.includes('&lt;test&gt;'))
+assert(!main.innerHTML.includes('Private research'))
+Object.assign(state,{agent:true,suppliers:[],ledger:[],allSlots:[],slots:[],alerts:[],knowledge:[]})
+render()
+assert(main.innerHTML.includes('Private research'))
+active=''
+for(const key of ['Overview','Calendar','Inquiries','Finances','Settings','Knowledge','Suppliers']){
+ tab=key
+ render()
+ assert(main.innerHTML.includes('Advisor workspace'))
+}
+`)(assert,sample)

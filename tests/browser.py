@@ -1,0 +1,74 @@
+"""Run against an isolated demo process with real Chromium."""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from datetime import date, timedelta
+
+from playwright.sync_api import sync_playwright
+
+
+def run(browser,width):
+    page=browser.new_page(viewport=dict(width=width,height=900))
+    errors=[]
+    page.on('pageerror',lambda e: errors.append(e))
+    page.set_default_timeout(5000)
+    page.goto('http://127.0.0.1:8477')
+    def button(label):
+        page.get_by_role('button',name=label,exact=True).first.click()
+    def enter(k,v):
+        page.locator('[name="'+k+'"]').first.fill(v)
+    button('A family beach trip')
+    page.get_by_text('Check the details below.',exact=False).wait_for()
+    enter('origin','Newark')
+    enter('ages','8 and 12')
+    enter('start',str(date.today()+timedelta(days=90)))
+    enter('end',str(date.today()+timedelta(days=97)))
+    button('Find options')
+    button('Details')
+    button('Expand chat')
+    button('Select for quote')
+    button('Request quotes (1)')
+    enter('name','Example Family')
+    page.locator('[name=consent]').check()
+    button('Submit request')
+    button('Done')
+    button('Sign in')
+    button('Open advisor demo')
+    page.locator('[data-act=trip]').last.click()
+    enter('total','2300')
+    enter('expires',str(date.today()+timedelta(days=2)))
+    enter('details','Family resort')
+    button('Publish proposal')
+    page.get_by_text('Download PDF').wait_for()
+    button('Advisor')
+    button('Open traveler demo')
+    page.locator('[data-act=trip]').last.click()
+    button('Accept proposal')
+    page.get_by_text('Example Family · Accepted').wait_for()
+    assert not errors,errors
+    assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
+    page.close()
+
+
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory() as folder:
+        env=dict(os.environ,MODE='demo',DATA_DIR=folder,DATABASE_URL='',ORIGIN='',MODEL_URL='',RESEARCH_CONTACT='')
+        server=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--port','8477'],env=env)
+        try:
+            for _ in range(50):
+                try:
+                    urllib.request.urlopen('http://127.0.0.1:8477/',timeout=1)
+                    break
+                except OSError:
+                    time.sleep(.2)
+            with sync_playwright() as p:
+                browser=p.chromium.launch()
+                for width in [1366,390]:
+                    run(browser,width)
+                browser.close()
+        finally:
+            server.terminate()
+            server.wait()

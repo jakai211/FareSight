@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+data/
+__pycache__/
+*.sqlite*
+*.pyc
+.venv/
+generated_images/
+.codex/

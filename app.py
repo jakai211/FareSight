@@ -1,0 +1,436 @@
+import asyncio
+import hashlib
+import io
+import os
+import re
+import secrets
+import smtplib
+import ssl
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
+from email.message import EmailMessage
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from reportlab.pdfgen.canvas import Canvas
+from reportlab.lib.utils import simpleSplit
+
+from store import DEMO, ROOT, database, fresh, inquiry, read, uid, write
+from engine import candidates, intake, now, research
+from jobs import worker
+
+ORIGIN=os.getenv('ORIGIN','').rstrip('/')
+AGENT=os.getenv('AGENT_EMAIL','').lower()
+limits=defaultdict(deque)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    task=asyncio.create_task(worker())
+    yield
+    task.cancel()
+
+
+app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+
+
+def check(value,reason='Access denied',status=403):
+    if not value:
+        raise HTTPException(status,reason)
+
+
+@app.middleware('http')
+async def guard(request,forward):
+    if request.method=='POST':
+        if request.headers.get('origin')!=(ORIGIN or str(request.base_url).rstrip('/')) or request.headers.get('X-FareSight')!='1':
+            return Response(status_code=403)
+        if not request.headers.get('content-length','').isdigit() or int(request.headers['content-length'])>5500000:
+            return Response(status_code=413)
+        bucket=limits[request.client.host,request.url.path]
+        while bucket and bucket[0]<time.time()-60:
+            bucket.popleft()
+        if len(bucket)>=(6 if request.url.path in ('/api/login','/api/verify','/api/ask','/api/upload') else 80):
+            return Response(status_code=429)
+        bucket.append(time.time())
+    response=await forward(request)
+    response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+        'Cache-Control':'no-store' if request.url.path.startswith('/api') else 'no-cache',
+        'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"})
+    return response
+
+
+def session(run,r):
+    key='session:'+r.cookies.get('sid','')
+    s=read(run,key)
+    check(s and s['until']>time.time(),'Refresh to start a new session',401)
+    return s
+
+
+def space(s):
+    return 'workspace:'+s['space']
+
+
+def view(s,w):
+    email=s.get('email','')
+    result=dict(demo=DEMO,email=email,agent=s.get('agent',False),settings=w['settings'],
+                slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
+                favorites=w['favorites'].get(email,[]),ai=bool(os.getenv('MODEL_URL')),
+                library=[e for e in w['knowledge'] if e['public']],
+                testimonials=[t['review'] for t in w['trips'] if t['published']],trips=[])
+    if s.get('agent'):
+        for k in ('knowledge','suppliers','ledger','trips','alerts'):
+            result[k]=w[k]
+        result['allSlots']=w['slots']
+    elif email:
+        for t in w['trips']:
+            if t['email']==email:
+                item={k:t[k] for k in ('id','name','brief','choices','status','messages','quotes','slot','review','created')}
+                item['booking']={k:v for k,v in t['booking'].items() if k in ('itinerary','deadline','balance','confirmation')}
+                item['documents']=[d for d in t['documents'] if d['shared']]
+                result['trips'].append(item)
+    return result
+
+
+@app.get('/api/state')
+def state(r:Request,response:Response):
+    with database() as run:
+        try:
+            s=session(run,r)
+        except HTTPException:
+            token=uid()
+            s=dict(space=uid() if DEMO else 'agency',email='',agent=False,until=time.time()+43200)
+            write(run,'session:'+token,s)
+            response.set_cookie('sid',token,max_age=43200,httponly=True,secure=ORIGIN.startswith('https:'),samesite='lax')
+        w=read(run,space(s))
+        if w is None:
+            w=fresh()
+            write(run,space(s),w)
+        return view(s,w)
+
+
+@app.post('/api/login')
+def login(r:Request,response:Response,data:dict):
+    with database() as run:
+        s=session(run,r)
+        key='session:'+r.cookies['sid']
+        role=data.get('role')
+        if role=='logout':
+            s.update(email='',agent=False)
+        elif DEMO:
+            check(role in ('agent','client'))
+            s.update(email='advisor@example.test' if role=='agent' else 'guest@example.test',agent=role=='agent')
+        else:
+            from google.oauth2 import id_token
+            from google.auth.transport.requests import Request as GoogleRequest
+            check(os.getenv('GOOGLE_CLIENT_ID'),'Google login is not configured',503)
+            try:
+                info=id_token.verify_oauth2_token(data['credential'],GoogleRequest(),os.environ['GOOGLE_CLIENT_ID'])
+            except Exception:
+                raise HTTPException(401,'Invalid Google account')
+            check(info.get('email_verified') and info.get('email'))
+            email=info['email'].lower()
+            agent=bool(email==AGENT and AGENT)
+            if agent:
+                import pyotp
+                secret=os.getenv('TOTP_SECRET')
+                check(secret and pyotp.TOTP(secret).verify(str(data.get('otp',''))),'Agent verification required')
+                nonce='totp:'+str(int(time.time()//30))
+                check(not read(run,nonce),'Use the next verification code')
+                write(run,nonce,True)
+            s.update(email=email,agent=agent)
+        run('DELETE FROM records WHERE id=?',key)
+        token=uid()
+        write(run,'session:'+token,s)
+        response.set_cookie('sid',token,max_age=43200,httponly=True,secure=ORIGIN.startswith('https:'),samesite='lax')
+        return view(s,read(run,space(s)))
+
+
+@app.post('/api/ask')
+def ask(r:Request,data:dict):
+    with database() as run:
+        s=session(run,r)
+        library=read(run,space(s))['knowledge']
+    return intake(str(data.get('text',''))[:2000],library)
+
+
+def brief_data(data):
+    b=data.get('brief')
+    check(isinstance(b,dict),'Trip details required',422)
+    b={k:str(b.get(k,''))[:1500].strip() for k in
+       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link')}
+    try:
+        assert_dates=date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
+        valid=assert_dates and 0<int(b['party'])<=200 and b['destination'] and b['origin'] and b['ages']
+    except ValueError:
+        valid=False
+    check(valid,'Check destination, party, departure, ages and future dates',422)
+    return b
+
+
+@app.post('/api/options')
+def options(r:Request,data:dict):
+    with database() as run:
+        s=session(run,r)
+        return candidates(read(run,space(s))['knowledge'],brief_data(data))
+
+
+def find_trip(w,s,key):
+    t=next((trip for trip in w['trips'] if trip['id']==key),None)
+    check(t and (s['agent'] or (s['email'] and s['email']==t['email'])))
+    return t
+
+
+def number(value):
+    try:
+        amount=round(float(value or 0),2)
+        if 0<=amount<=100000000:
+            return amount
+    except (ValueError,TypeError):
+        pass
+    raise HTTPException(422,'Invalid amount')
+
+
+@app.post('/api/do')
+def command(r:Request,data:dict):
+    def field(k,n=4000):
+        return str(data.get(k,'')).strip()[:n]
+    def fields(*keys):
+        return {k:field(k) for k in keys}
+    def amount(k):
+        return number(data.get(k))
+    op=field('op')
+    with database() as run:
+        s=session(run,r)
+        w=read(run,space(s))
+        agent=s['agent']
+        email=s['email']
+        t=None
+        event=''
+        if op=='inquiry':
+            contact=field('email',200).lower()
+            check(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',contact) and field('name') and data.get('consent'),'Enter contact details and confirm permission',422)
+            if DEMO:
+                contact='guest@example.test'
+            elif email and not agent:
+                check(email==contact,'Use your account email',422)
+            choices=data.get('choices',[])
+            check(isinstance(choices,list) and 1<=len(choices)<=15,'Choose a trip',422)
+            t=inquiry(field('name',120),contact,brief_data(data),[str(x)[:200] for x in choices],field('phone',50),field('ref',50))
+            if field('slot'):
+                check(w['settings']['appointments'] and field('phone') and field('slot') in view(s,w)['slots'],'Select an available time and enter a phone number',409)
+                t['slot']=field('slot')
+            if field('attachment'):
+                doc=read(run,'upload:'+field('attachment'))
+                check(doc and doc['space']==s['space'] and doc['sid']==r.cookies['sid'])
+                t['documents'].append(dict(id=field('attachment'),name=doc['name'],shared=False))
+                run('DELETE FROM records WHERE id=?','upload:'+field('attachment'))
+            w['trips'].insert(0,t)
+            event='Inquiry received'
+        elif op=='favorite':
+            check(email)
+            fav=w['favorites'].setdefault(email,[])
+            title=field('title',150)
+            fav.remove(title) if title in fav else fav.append(title)
+        elif op in ('settings','supplier','entry','slot','record','remove','clear'):
+            check(agent)
+            if op=='settings':
+                w['settings']=dict(brand=field('brand',45) or 'FareSight',**{k:bool(data.get(k)) for k in ('appointments','sharing','reviews','uploads')})
+            if op=='supplier':
+                check(not field('url') or urlparse(field('url')).scheme=='https','Use an HTTPS link',422)
+                w['suppliers'].append(fields('title','url','notes'))
+            if op=='entry':
+                check(field('source').startswith('https://') and data.get('verified'),'Verify a source URL first',422)
+                item=fields('destination','title','notes','style','source','expires','start','end','origin','ages','party')
+                if amount('total'):
+                    check(all(item.values()),'Enter the complete reference trip for a price',422)
+                    item['total']=amount('total')
+                w['knowledge'].append(dict(**item,checked=now(),public=bool(data.get('public'))))
+            if op=='slot':
+                check(field('slot')>now()[:16] and field('slot') not in w['slots'],'Choose a new future time',422)
+                w['slots']=sorted(w['slots']+[field('slot')])
+            if op=='record':
+                w['ledger'].append(dict(**fields('title','kind'),total=amount('total'),time=now()))
+            if op=='remove':
+                key=field('key')
+                check(key in ('suppliers','knowledge','slots','ledger'))
+                w[key]=[x for x in w[key] if x!=data.get('value')]
+            if op=='clear':
+                w['alerts']=[]
+        else:
+            t=find_trip(w,s,field('id'))
+            if op=='message':
+                check(field('text'),'Empty message',422)
+                t['messages'].append(dict(text=field('text'),sender='Agent' if agent else 'Traveler',time=now()))
+                event='New message'
+            elif op=='decision':
+                check(not agent and t['status']=='Quote ready' and t['quotes'][-1]['id']==field('quote'),'Quote no longer current',409)
+                q=t['quotes'][-1]
+                check(q['expires']>=now()[:10],'This proposal has expired',409)
+                check(field('value') in ('Accepted','Declined'))
+                t['status']=q['decision']=field('value')
+                event='Proposal '+field('value').lower()
+            elif op=='review':
+                check(not agent and t['status']=='Completed' and w['settings']['reviews'])
+                t.update(review=field('review',600),published=False)
+            else:
+                check(agent)
+                if op=='offer':
+                    t['offers'].append(dict(**fields('supplier','terms','benefits','description'),price=amount('price'),fees=amount('fees'),time=now()))
+                elif op=='quote':
+                    check(field('expires')>=now()[:10] and amount('total') and field('details'),'Check expiry, details and amount',422)
+                    t['quotes'].append(dict(id=uid(),**fields('details','expires'),total=amount('total'),time=now(),decision='Pending'))
+                    t['status']=event='Quote ready'
+                elif op=='booking':
+                    check(field('status') in ('Researching','Booked','Traveling','Completed','Canceled'))
+                    check(field('status')!='Booked' or field('confirmation'),'Enter the supplier confirmation',422)
+                    t['booking']=dict(**fields('confirmation','itinerary','deadline','cancel','group','balance','watch','notes'),
+                                      paid=amount('paid'),penalty=amount('penalty'),target=amount('target'))
+                    t['status']=event=field('status')
+                elif op=='observe':
+                    check(amount('total') and field('basis'),'Enter comparable terms',422)
+                    t['observations'].append(dict(**fields('basis','source'),time=now(),total=amount('total')))
+                elif op=='task':
+                    t['tasks'].append(fields('title','date'))
+                elif op=='publish':
+                    t['published']=not t['published']
+                elif op in ('stop','restart'):
+                    t['research']='Stopped' if op=='stop' else 'Queued'
+                    t['job']=uid()
+                elif op=='erase':
+                    for doc in t['documents']:
+                        (ROOT/doc['id']).unlink(missing_ok=True)
+                    w['trips'].remove(t)
+                    w['alerts']=[a for a in w['alerts'] if a['trip']!=t['id']]
+                    import json
+                    for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'mail:%'").fetchall():
+                        if json.loads(raw).get('trip')==t['id']:
+                            run('DELETE FROM records WHERE id=?',key)
+                else:
+                    raise HTTPException(422,'Unknown action')
+        if event:
+            t['timeline'].append(dict(time=now(),event=event))
+            w['alerts'].insert(0,dict(event=event,trip=t['id'],time=now()))
+            if not DEMO:
+                for address in ([AGENT,t['email']] if op=='inquiry' else [t['email'] if agent else AGENT]):
+                    if address:
+                        write(run,'mail:'+uid(),dict(to=address,event=event,trip=t['id']))
+        write(run,space(s),w)
+        return view(s,w)
+
+
+@app.post('/api/upload')
+def upload(r:Request,file:UploadFile,trip:str=''):
+    with database() as run:
+        s=session(run,r)
+        w=read(run,space(s))
+        check(w['settings']['uploads'])
+        content=file.file.read(5000001)
+        check(len(content)<=5000000 and content.startswith((b'%PDF-',b'\xff\xd8\xff',b'\x89PNG\r\n\x1a\n')),'Use a PDF, JPEG or PNG up to 5 MB',422)
+        key=uid()
+        name=re.sub('[^a-zA-Z0-9_. -]','_',file.filename or 'file')[:90]
+        if trip:
+            check(s['agent'])
+            t=find_trip(w,s,trip)
+            t['documents'].append(dict(id=key,name=name,shared=True))
+            write(run,space(s),w)
+        else:
+            write(run,'upload:'+key,dict(space=s['space'],sid=r.cookies['sid'],name=name))
+        (ROOT/key).write_bytes(content)
+        return {'key':key}
+
+
+@app.get('/api/file/{trip}/{key}')
+def document(r:Request,trip:str,key:str):
+    with database() as run:
+        s=session(run,r)
+        t=find_trip(read(run,space(s)),s,trip)
+        for d in t['documents']:
+            if d['id']==key and (d['shared'] or s['agent']):
+                return FileResponse(ROOT/key,filename=d['name'],media_type='application/octet-stream')
+        q=next((q for q in t['quotes'] if q['id']==key),None)
+        check(q)
+        buf=io.BytesIO()
+        c=Canvas(buf)
+        c.setFillColorRGB(.02,.28,.26)
+        c.setFont('Times-Bold',28)
+        c.drawString(44,780,read(run,space(s))['settings']['brand']+'  /  Proposal')
+        c.setFont('Helvetica',12)
+        y=725
+        for item in [t['name'],t['brief']['destination'],t['brief']['start']+' to '+t['brief']['end'],
+                     'DEMO - fictional amounts' if DEMO else 'Subject to supplier confirmation',
+                     'USD {:,.2f}   |   Expires {}'.format(q['total'],q['expires']),'',q['details']]:
+            for line in simpleSplit(item,'Helvetica',12,495) or ['']:
+                if y<48:
+                    c.showPage()
+                    c.setFont('Helvetica',12)
+                    y=780
+                c.drawString(44,y,line)
+                y-=19
+        c.save()
+        return Response(buf.getvalue(),media_type='application/pdf',headers={'Content-Disposition':'attachment; filename=proposal.pdf'})
+
+
+from fastapi.responses import RedirectResponse
+from urllib.parse import urlencode
+
+
+@app.get('/api/google')
+def google(r:Request):
+    check(not DEMO and ORIGIN and os.getenv('GOOGLE_CLIENT_ID') and os.getenv('GOOGLE_SECRET'),'Set Google credentials first',503)
+    with database() as run:
+        s=session(run,r)
+        nonce=uid()
+        write(run,'oauth:'+nonce,dict(sid=r.cookies['sid'],until=time.time()+300))
+    query=urlencode(dict(client_id=os.environ['GOOGLE_CLIENT_ID'],scope='openid email',response_type='code',
+                          redirect_uri=ORIGIN+'/api/callback',state=nonce))
+    return RedirectResponse('https://accounts.google.com/o/oauth2/v2/auth?'+query)
+
+
+@app.get('/api/callback')
+def callback(r:Request,state:str,code:str):
+    with database() as run:
+        record=read(run,'oauth:'+state)
+        check(record and record['sid']==r.cookies.get('sid') and record['until']>time.time())
+        run('DELETE FROM records WHERE id=?','oauth:'+state)
+    token=httpx.post('https://oauth2.googleapis.com/token',data=dict(client_id=os.environ['GOOGLE_CLIENT_ID'],
+        client_secret=os.environ['GOOGLE_SECRET'],code=code,grant_type='authorization_code',redirect_uri=ORIGIN+'/api/callback'),timeout=10).json()
+    check('id_token' in token)
+    response=RedirectResponse('/#trips')
+    try:
+        login(r,response,{'credential':token['id_token']})
+    except HTTPException as e:
+        if e.detail!='Agent verification required':
+            raise
+        with database() as run:
+            write(run,'challenge:'+r.cookies['sid'],dict(token=token['id_token'],until=time.time()+180))
+        return RedirectResponse('/#verify')
+    return response
+
+
+@app.post('/api/verify')
+def verify(r:Request,response:Response,data:dict):
+    with database() as run:
+        challenge=read(run,'challenge:'+r.cookies.get('sid',''))
+        check(challenge and challenge['until']>time.time())
+    return login(r,response,dict(credential=challenge['token'],otp=data.get('otp')))
+
+
+@app.post('/api/extract')
+def confirmation(r:Request,file:UploadFile):
+    from engine import extract
+    with database() as run:
+        check(session(run,r)['agent'])
+    raw=file.file.read(2000001)
+    check(len(raw)<=2000000,'File too large',422)
+    try:
+        return extract(raw,file.filename or '')
+    except Exception:
+        raise HTTPException(422,'Could not read file. Enter details manually.')
+
+
+app.mount('/',StaticFiles(directory='web',html=True))

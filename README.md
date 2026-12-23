@@ -1,45 +1,72 @@
 # FareSight
 
-**Travel planning that starts with a conversation.**
+A travel advisor’s workspace and client website. Describe a trip, compare vacation ideas, ask an advisor for a quote, then review proposals, messages and booking details in one place.
 
-FareSight is a travel-agency web application in active development. It helps travelers describe a specific trip, explore options, request a quote, and communicate with an agent. The private workspace helps a travel advisor research trips, compare supplier offers, manage customers, and build proposals.
+![Illustrative tropical coastline](web/bay.webp)
 
-> **Status:** Foundation stage. This repository is not a functioning booking service yet. Real pricing, availability, supplier terms, and bookings require independent verification by the travel advisor.
+**Development build.** The demo uses fictional inventory. No automatic bookings, card processing or supplier logins. [SPEC.md](SPEC.md) describes the broader product goals.
 
-## Core journeys
+## Try it locally
 
-**Traveler:** Start with a destination, dates, and travelers; answer necessary follow-up questions; explore sourced options; customize a package; request a verified quote; track status and exchange messages with the advisor.
+With Docker Compose, from the repository root:
 
-**Advisor:** Receive an inquiry and AI-assisted research report; inspect source freshness; manually compare supplier quotes and cancellation policies; build and send an offer; maintain reservations, travel documents, reminders, and follow-ups.
+```sh
+docker compose --profile demo up --build
+```
 
-## Interface principles
+Open [localhost:8111](http://localhost:8111). If Compose requires the inactive agency environment file, copy .env.example to .env first. To run without Docker, use Python 3.12 in a virtual environment:
 
-- Imagery and interactive cards first, short copy and expandable details.
-- One persistent conversation that can switch between a full chat page and bottom-right popup without losing trip context.
-- Ask for required trip details before recommendations, but do not insist on a budget when none is provided.
-- Show estimated **package totals** rather than fabricated line-item prices. Label estimates, source, and verification status.
-- Public assistance and private advisor research operate with separate access permissions.
-- No personal customer data, supplier login credentials, or production secrets in repository or portfolio demo.
+```sh
+python -m pip install -r requirements.txt
+MODE=demo python -m uvicorn app:app --port 8111 --no-access-log
+```
 
-## Planned architecture
+On Windows PowerShell set `$env:MODE = "demo"` first, then run the Python command without the MODE prefix.
 
-- **Web:** Next.js, TypeScript, Tailwind CSS, responsive PWA.
-- **API:** FastAPI and PostgreSQL; authorization scoped by customer and agent.
-- **Background work:** Redis, task workers and scheduled watches; start with the smallest practical footprint.
-- **Deployment:** Docker Compose behind the existing DigitalOcean reverse proxy, once the server is inspected. Avoid interfering with the Little Hours portfolio.
-- **CI:** GitHub Actions after runnable code and tests exist.
-- **Demo:** Fictional records in an isolated environment, never production client data.
+1. Choose **A family beach trip**. Enter Newark, future dates, and ages. Select one or both Bahamas resorts and request quotes. Use fictional details.
+2. Open **Sign in → Open advisor demo** in the same browser. Find the inquiry under the price watchlist. Check its research report, record supplier quotes and choose **Use in proposal**. Review what will be visible, set an expiry date and publish.
+3. Switch through **Advisor → Open traveler demo**, open the request, download the PDF, send a message and accept or decline. Accepting a proposal never confirms a booking.
+4. Switch back to the advisor to record the actual reservation, share a document, log prices using one comparable reference, and set follow-ups. Check another browser session to verify demo isolation.
 
-## Delivery strategy
+Each demo session lasts up to 12 hours. Closing a tab can clear unsent drafts. Signing out keeps this browser’s demo workspace available until expiry. Never enter real personal or agency data in the demo.
 
-Develop locally, test, and combine related changes into meaningful commits to keep repository history readable. Start with the public planning experience and inquiry submission, then the agent workflow, followed by advanced price research, document processing, and integrations. Do not enable unattended supplier scraping, automated booking, live-price claims, or card collection.
+## Architecture
 
-See [SPEC.md](SPEC.md) for the product blueprint.
+A single FastAPI service serves a responsive, installable web client, same-origin API and durable job queue. Browser-native modules keep the UI build small. A single worker handles research, mail and scheduled checks. SQLite is the local default. Set DATABASE_URL to a dedicated PostgreSQL database for the optional psycopg backend. Each workspace is stored as one JSON record. Run **one instance and one process**, since write serialization is process-local. Separate the demo from business data with distinct origins, volumes and databases. Neither a Redis service nor a Node server is needed.
 
-## Deployment
+- app.py handles authorized commands, session views, sign-in, PDF and attachment access.
+- engine.py provides intake, keyword retrieval, model and guide lookup, package comparisons and document parsing.
+- jobs.py runs queued reports and scheduled checks. store.py persists state under DATA_DIR.
+- web/ contains the public and authenticated UI, generated illustrative photography and PWA assets. Browser installation requires a supported secure origin. There is no offline access to private files.
+- extension/ is an unpacked Chromium extension. Select permitted text on a supplier page, open the extension, review, copy and paste into the offer form. No automatic collection or network access.
+- tests/ contains API, rendering and browser journey checks.
 
-Not deployed. DigitalOcean server resources, domains, and reverse-proxy configuration have not yet been confirmed. The application will be designed to be portable.
+## Private staging
 
-## License
+Copy .env.example to .env outside source control. Configure a dedicated HTTPS ORIGIN without trailing slash, Google web client ID and secret, redirect URI ORIGIN/api/callback, AGENT_EMAIL and a personal authenticator TOTP_SECRET provisioned off-repository. Google-verified email controls access to matching inquiries. The configured agent must also provide a fresh authenticator code. Review that address carefully before publishing a proposal or itinerary. Google login is disabled until configured.
 
-No license selected yet. All rights reserved until one is explicitly chosen.
+Run `docker compose --profile agency up --build -d`. The private service binds only to 127.0.0.1:8112. The example does not provision a domain, reverse proxy or server. Inspect RAM, disk, CPU, port usage, TLS and existing portfolio routing before deploying on Little Hours. Keep its current router intact. Use a dedicated host rule and volume. Back up database and files together before updates, and test recovery into an isolated staging instance.
+
+### Optional integrations
+
+- MODEL_URL points to one trusted OpenAI-compatible chat completions endpoint, with MODEL_NAME and optional MODEL_KEY. Without it, the app uses local intake rules and keyword retrieval. Public chat uses public sources only. Private research sends the brief and matching sources to the configured model. Review data handling first. No paid travel APIs are required.
+- RESEARCH_CONTACT enables [Wikivoyage guide search](https://www.mediawiki.org/wiki/API:Search) for the destination only. Set a legitimate operator contact. Links are for research, never live prices. Agents can verify public or private sources under Knowledge. Exact public rates need matching dates, origin, party, child ages and a validity date. Demo totals use illustrative math.
+- WATCH_FEED accepts an authorized HTTPS JSON map from a provider you control. Example: `{"package-key":{"usd":2100,"asof":"2027-02-11","disruption":false}}`. The agent sets the reference under Manage reservation. Each key must represent equivalent inventory and terms. The scheduler checks once per minute and records at most one connected price per key per day. Use only with sufficient free quota. No feed means manual observations. No fabricated history or forecasts.
+- SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and SMTP_FROM enable TLS mail for updates, deadlines, departure and review reminders. The demo never sends mail. Times are UTC. Email imports are selected .eml files, with local plain-text extraction. Agent review is required before saving a reservation.
+
+## Verification
+
+```sh
+python -m unittest discover -s tests
+node --check web/site.js
+node tests/render.mjs
+python -m pip install playwright
+python -m playwright install chromium
+python tests/browser.py
+```
+
+## Before real customer use
+
+This is a working development build. Validate authentication, PostgreSQL, email, file safety, sender reputation, provider rights, time zones, accessibility and mobile behavior in staging. Add upload isolation and malware scanning, abuse controls at the proxy, retention and consent policies, backups, monitoring and a tested recovery procedure. Turn off uploads if appropriate. Do not collect passports or card details.
+
+The generic feed has no bundled live inventory or disruption provider. Price predictions, points optimization, automated alternate-airport searches, automatic mailbox synchronization, screenshot interpretation, vector indexing, personalized insurance products, translated UI and full operational analytics remain outside this build. Current add-ons are requests for an advisor to price. Generated travel imagery illustrates trip styles and does not depict verified properties. Confirm the agency name, advertising policies and real data permissions before launch.

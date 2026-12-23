@@ -1,0 +1,23 @@
+name: faresight
+services:
+  demo:
+    profiles: [demo]
+    build: .
+    ports: ["127.0.0.1:8111:8000"]
+    environment:
+      MODE: demo
+    volumes: [demo-data:/store]
+  agency:
+    profiles: [agency]
+    build: .
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MODE: private
+    ports: ["127.0.0.1:8112:8000"]
+    volumes: [agency-data:/store]
+volumes:
+  demo-data:
+  agency-data:
