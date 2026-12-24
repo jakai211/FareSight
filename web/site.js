@@ -718,8 +718,8 @@ function history(t){
   }).join('')
 }
 function offerDelta(t){
- const sorted=t.offers.filter(o=>!o.valid||o.valid>=clockDay()).sort((a,b)=>net(a)-net(b))
- if(!sorted.length)return empty('Enter supplier quotes or paste a selection from FareSight Capture below.')
+ const sorted=t.offers.filter(o=>!estimated(o).length&&(!o.valid||o.valid>=clockDay())).sort((a,b)=>net(a)-net(b))
+ if(!sorted.length)return empty('Paste a supplier quote below. Planning estimates stay out of the lowest-offer ranking.')
  const first=sorted[0],delta=net(first)-Number(t.brief.budget)
  return `<div class="notice"><b>Lowest entered total · ${esc(first.supplier)} · ${cash(net(first))}</b>
  ${t.brief.budget?'<p>'+cash(Math.abs(delta))+(delta>0?' over budget':' within budget remaining')+'</p>':''}
@@ -730,25 +730,32 @@ function packageSum(parts){
  return Object.keys(costLabels).reduce((sum,k)=>sum+(k==='credit'?-1:1)*Math.round(100*Number(parts[k]||0)),0)/100
 }
 function packageTool(t){
- return group('Build a package',empty('Use totals for the whole party in USD. Include each cost once and confirm any credit with the supplier.')+
+ return group('Build a package','<p id="autoHint">'+(state.preview?'Use whole-party USD totals.':'Select a flight and hotel in Live flights & hotels to autofill these fields.')+'</p>'+
+ '<div id="allowanceSwitch" hidden><label class="check"><input type="checkbox" id="useAllowance">Include planning estimates</label><small>Per traveler, allow $65 for transfers, plus $65 for meals and $35 for activities per night. Reserve 15% for hotel fees only if taxes are unclear. Replace estimates with quotes or enter zero for included items.</small></div>'+
+ (state.preview?'':btn('Use latest selection','replaceRates','soft'))+
  form('package',field('supplier','Package name','text','',true)+field('origin','Departure airport','text',t.brief.origin,true)+
  field('departure','Depart','date',t.brief.start,true)+field('returnDate','Return','date',t.brief.end,true)+
- Object.entries(costLabels).map(([k,v])=>field(k,v,'number')).join('')+
+ '<input type="hidden" name="estimates" value="">'+
+ Object.entries(costLabels).map(([k,v])=>field(k,v,'number').replace('</label>','<small>Optional / unknown</small></label>')).join('')+
  '<output class="wide notice" id="packageSum" aria-live="polite">Enter components to compare with the trip budget.</output>'+
  field('evidence','Source or quote ID','text','',true)+field('valid','Valid through','date')+
  area('benefits','Included services')+area('terms','Cancellation and change terms')+area('description','Comparison notes')+
- tick('verified','I checked the components and terms'),'Save private package'))
+ tick('verified','I reviewed the costs, estimates and terms'),'Save private package'),true)
 }
 function comparisonTable(t){
  if(!t.offers.length)return ''
  const ordered=t.offers.map((o,i)=>({...o,i})).sort((a,b)=>net(a)-net(b))
  return `<div class="comparisonTable" tabindex="0" role="region" aria-label="Supplier comparison"><table><thead><tr><th>Supplier</th><th>Trip total</th><th>Budget left</th><th>Airport</th><th>Depart</th><th>Valid through</th></tr></thead><tbody>`+
- ordered.map(o=>`<tr><td>${esc(o.supplier)}</td><td>${cash(net(o))}</td><td>${t.brief.budget?cash(t.brief.budget-net(o)):'—'}</td><td>${esc(o.origin)}</td><td>${esc(o.departure)}</td><td>${esc(o.valid||'Check') }${o.valid&&o.valid<clockDay()?' · Expired':''}</td></tr>`).join('')+'</tbody></table></div>'
+ ordered.map(o=>`<tr><td>${esc(o.supplier)}${estimated(o).length?' · estimate':''}</td><td>${cash(net(o))}</td><td>${t.brief.budget?cash(t.brief.budget-net(o)):'—'}</td><td>${esc(o.origin)}</td><td>${esc(o.departure)}</td><td>${esc(o.valid||'Check') }${o.valid&&o.valid<clockDay()?' · Expired':''}</td></tr>`).join('')+'</tbody></table></div>'
+}
+function estimated(o){
+ return String(o.estimates||'').split(',').filter(k=>Object.hasOwn(costLabels,k))
 }
 function offerActions(o,t){
  const i=t.offers.indexOf(o)
  const expired=o.valid&&o.valid<clockDay()
- const parts=o.parts?group('Cost breakdown',Object.entries(costLabels).map(([k,v])=>`<div class="line">${esc(v)}<b>${cash(o.parts[k])}</b></div>`).join('')+'<p>Checked against '+esc(o.evidence)+'</p>'):''
+ const parts=o.parts?group('Cost breakdown',Object.entries(costLabels).map(([k,v])=>`<div class="line">${esc(v)}${estimated(o).includes(k)?' (estimate)':''}<b>${cash(o.parts[k])}</b></div>`).join('')+'<p>Checked against '+esc(o.evidence)+'</p>'):''
+ if(estimated(o).length)return '<p class="notice">Planning estimate · '+estimated(o).map(k=>costLabels[k]).join(', ')+'</p>'+parts+btn('Review estimates','reviewEstimates','soft',i)
  return parts+(expired?empty('Expired · Recheck before publishing.'):btn('Use in proposal','copyOffer','soft',i))+btn('Track price','trackOffer','soft',i)
 }
 function timelineList(trips){
@@ -909,24 +916,111 @@ function updateRateTotal(){
  const total=pick.air.total+pick.stay.total,b=Number(trip().brief.budget)
  $('#rateTotal').textContent='Flights + stay '+cash(total)+(b?' · '+cash(Math.abs(b-total))+(total>b?' over budget':' left for all other expenses'):'')+'. Excludes extras.'+(nextDay(pick.air)?' Arrival is after check-in day. Verify the first night.':'')
 }
-function combineRates(){
- const pick=ratePick()
- if(!pick)return
- const {s,air,stay}=pick
- const f=$('[data-op=package]')
- if(['supplier','evidence',...Object.keys(costLabels),'description','terms','benefits','valid'].some(k=>f.elements[k].value)&&!confirm('Replace the current package draft?'))return
- switchDesk('Packages')
- f.reset()
- const values={origin:air.origin,departure:s.start,returnDate:s.end,air:air.total,stay:stay.total,
-   supplier:stay.title,evidence:'Google Flights '+s.air.checked+' / Google Hotels '+s.stay.checked+' via SerpApi',
-   description:[air.title,air.origin+' to '+air.arrival,air.depart,s.party+' travelers',stay.taxes?'Hotel tax included as reported':'Check hotel taxes','Verify return flight and extras'].join(' · ')}
- Object.entries(values).forEach(([k,v])=>f.elements[k].value=v)
- f.elements.verified.checked=false
- f.closest('details').open=true
- f.elements.air.dispatchEvent(new Event('input',{bubbles:true}))
- f.elements.tax.focus()
+// Private planning allowances use the same assumptions as destinations.breakdown.
+// Keep them separate from provider totals, even when the advisor keeps the defaults.
+function allowances(s,stay){
+ const nights=Math.round((Date.parse(s.end)-Date.parse(s.start))/86400000)
+ if(!Number.isInteger(nights)||nights<1||nights>21||s.party<1||s.party>6)return {}
+ return {food:65*s.party*nights,ground:65*s.party,activities:35*s.party*nights,
+   ...(!stay.taxes?{tax:Math.round(stay.total*15)/100}:{})}
 }
+function packageTotals(f){
+ const values=Object.fromEntries(new FormData(f))
+ const estimates=Object.keys(costLabels).filter(k=>f.elements[k].dataset.kind==='estimate'&&values[k]!=='')
+ const subtotal=packageSum(values),budget=Number(trip().brief.budget)
+ const reserve=packageSum(Object.fromEntries(estimates.map(k=>[k,values[k]])))
+ f.elements.estimates.value=estimates.join(',')
+ $('#packageSum').textContent=(estimates.length?'Planning total ':'Entered total ')+cash(subtotal)+
+    (budget?' · '+cash(Math.abs(budget-subtotal))+(subtotal>budget?' over budget':' remaining'):'')+
+    (estimates.length?'\nIncludes '+cash(reserve)+' in estimated allowances.':'')+
+    '\nBlank costs are excluded.'
+ for(const k of Object.keys(costLabels)){
+   const input=f.elements[k]
+   const kind=input.dataset.kind
+   input.closest('label').querySelector('small').textContent=({estimate:'Estimate',rate:'Search result',included:'Included in lodging',manual:'Entered manually'})[kind]||'Optional / unknown'
+ }
+}
+function setAllowanceMode(f,on){
+ for(const k of ['ground','food','activities','tax']){
+   const el=f.elements[k]
+   if(el.dataset.kind==='estimate'&&!on){el.value='';el.dataset.kind=''}
+   if(on&&el.dataset.kind!=='manual'&&el.dataset.kind!=='included'&&el.dataset.default){
+     el.value=el.dataset.default;el.dataset.kind='estimate'
+   }
+ }
+ f.elements.verified.checked=false
+ packageTotals(f)
+}
+function preparePackage(explicit=false){
+ const pick=ratePick(), f=$('[data-op=package]')
+ if(!pick||!f)return
+ const {s,air,stay}=pick
+ const key=JSON.stringify([s.start,s.end,air,stay,s.air.checked,s.stay.checked])
+ if(f.dataset.source===key&&!explicit)return
+ if(f.dataset.edited){
+    if(!explicit){$('#autoHint').textContent='Your edits are preserved. Use the latest selection to replace this draft.';return}
+    if(!confirm('Replace this edited draft with the selected flight and hotel?'))return
+ }
+ f.reset()
+ f.dataset.source=key
+ delete f.dataset.edited
+ const estimates=allowances(s,stay)
+ const taxes=stay.taxes?'Reported taxes included in lodging':'Check hotel taxes and mandatory fees'
+ const overnight=nextDay(air)?'Arrival after check-in day. Confirm the first night.':''
+ const titleMatch=trip().choices.some(v=>v.toLowerCase()===stay.title.toLowerCase())
+ const mismatch=titleMatch?'':'Selected hotel differs from the requested options. Confirm the property.'
+ const values={origin:air.origin,departure:s.start,returnDate:s.end,air:air.total,stay:stay.total,
+    supplier:stay.title,evidence:'Google Flights '+s.air.checked+' / Google Hotels '+s.stay.checked+' via SerpApi',
+    description:[air.title,air.origin+' to '+air.arrival,air.depart,s.party+' travelers',taxes,overnight,mismatch,'Verify return flight and extras'].filter(Boolean).join(' · ')}
+ for(const k of Object.keys(costLabels)){
+   const el=f.elements[k]
+   el.dataset.kind=['air','stay'].includes(k)?'rate':k==='tax'&&stay.taxes?'included':''
+   el.dataset.default=estimates[k]??''
+ }
+ Object.entries(values).forEach(([k,v])=>f.elements[k].value=v)
+ const included=f.elements.tax
+ included.placeholder=stay.taxes?'Already in stay total':'Enter if known'
+ $('#autoHint').textContent=[taxes,overnight,mismatch,'Confirm baggage, meal plan, refunds and expiry.'].filter(Boolean).join(' ')
+ $('#allowanceSwitch').hidden=!Object.keys(estimates).length
+ $('#useAllowance').checked=true
+ setAllowanceMode(f,true)
+ const supplier=$('[data-op=offer]')
+ if(supplier&&!supplier.dataset.edited){
+    supplier.elements.origin.value=air.origin
+    supplier.elements.departure.value=s.start
+ }
+ f.closest('details').open=true
+}
+function combineRates(){
+ if(!ratePick())return
+ switchDesk('Packages',true)
+}
+function parseOffer(text){
+ const pick=re=>text.match(re)?.[1]?.trim()||''
+ const money=label=>pick(new RegExp('^(?:'+label+')\\s*[:=-]?\\s*(?:USD\\s*)?\\$?([\\d,]+(?:\\.\\d{1,2})?)(?=\\s|$)','im')).replaceAll(',','')
+ const total=money('grand total|package total|total price|all-in total|total')
+ const data={
+   supplier:pick(/^(?:supplier|company|provider|vendor)\s*[:=-]\s*(.+)$/im),
+   price:total||money('base price|base|fare|price'),
+   fees:total?'':money('fees|taxes|taxes and fees'),
+   transfer:total?'':money('transfer|transfers|ground transport'),
+   credit:total?'':money('credits?|discount'),
+   origin:pick(/^(?:origin|from|airport|departing from)\s*[:=-]\s*([a-z]{3})\b/im).toUpperCase(),
+   departure:pick(/^(?:depart(?:ure)?(?: date)?|check.in|start)\s*[:=-]\s*(\d{4}-\d\d-\d\d)/im),
+   benefits:pick(/^(?:benefits|includes|included services)\s*[:=-]\s*(.+)$/im),
+   loyalty:pick(/^(?:rewards|loyalty)\s*[:=-]\s*(.+)$/im),
+   terms:pick(/^((?:refund|cancel|terms).*)$/im),
+   description:((total?'Imported total used once. Check inclusions before saving.\n':'')+text).slice(0,1500)
+ }
+ return data
+}
+
 document.addEventListener('change',event=>{
+ if(event.target.id==='useAllowance'){
+   const f=$('[data-op=package]')
+   f.dataset.edited='1'
+   setAllowanceMode(f,event.target.checked)
+ }
  if(event.target.id==='deskJump')switchDesk(event.target.value)
  if(['pickair','pickstay'].includes(event.target.name))updateRateTotal()
 })
@@ -946,7 +1040,7 @@ function advisor(t){
   const packages=
     packageTool(t)+group('Compare supplier offers',offerDelta(t)+comparisonTable(t)+btn('Review captured text','pasteOffer','soft')+rows([...t.offers].sort((a,b)=>net(a)-net(b)),o=>`<article><h3>${esc(o.supplier)} · ${cash(net(o))}</h3><p>${esc(o.description)} · Fees ${cash(o.fees)}<br>${esc(o.departure)} · ${esc(o.origin)} · Ground ${cash(o.transfer||0)} · Credit ${cash(o.credit||0)} ${esc(o.loyalty)}<br>${esc(o.benefits)}<br>${esc(o.terms)}</p>${offerActions(o,t)}</article>`)+
       form('offer','<label>Supplier<input name="supplier" required list="companies"><datalist id="companies">'+state.suppliers.map(o=>`<option value="${esc(o.title)}"></option>`).join('')+'</datalist></label>'+
-      field('price','Base USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport')+field('departure','Departure date','date')+
+      field('price','Base or inclusive total USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport','text',t.brief.origin)+field('departure','Departure date','date',t.brief.start)+
       field('transfer','Ground transport USD','number')+field('credit','Confirmed reward credit USD','number')+field('loyalty','Rewards used')+area('description','Components and dates')+area('terms','Refunds and cancellation'),'Record offer'),true)
   const historyPane=group('Price history & rebooking',history(t)+form('observe',field('basis','Comparable reference','text',b.watch,true)+field('source','Source','text','',true)+area('terms','Dates, occupancy, room, fees and terms (leave blank to reuse)')+field('total','All-in USD','number','',true),'Log price'))
   const booking=group('Manage reservation',insertTemplates('Itinerary')+(state.preview?'':form('extract','<label>Selected confirmation (.eml, PDF, PNG, JPEG or text)<input type="file" name="file" accept=".eml,.pdf,.txt,.png,.jpg,.jpeg" required></label>','Extract for review'))+form('booking',btn('Draft daily itinerary','outline','soft')+select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
@@ -964,7 +1058,7 @@ function advisor(t){
   return {research,contact,suggestions,comparison,packages,history:historyPane,booking,tasks}
 }
 let deskTrip='',deskPage='Brief'
-function switchDesk(key){
+function switchDesk(key,explicit=false){
  const target=document.getElementById('desk-'+key)
  if(!target)return
  deskPage=key
@@ -972,6 +1066,7 @@ function switchDesk(key){
  for(const tab of document.querySelectorAll('.deskNav button')){
    tab.setAttribute('aria-pressed',String(tab.dataset.value===key))
  }
+ if(key==='Packages')preparePackage(explicit)
  $('#deskStart').scrollIntoView({block:'start'})
  $('#deskJump').value=key
  $('.deskNav [aria-pressed=true]').scrollIntoView({block:'nearest',inline:'nearest'})
@@ -1230,6 +1325,9 @@ async function click(a,v){
     case 'refresh':state=await api('state');break
     case 'acceptPlan':case 'declinePlan':await change('decision',{value:a==='acceptPlan'?'Accepted':'Declined',quote:v});break
     case 'stopRate':await change('rateWatch',{stop:true});break
+    case 'replaceRates':
+      if(!ratePick())return notify('Select a flight and hotel first.')
+      return preparePackage(true)
     case 'combineRates':return combineRates()
     case 'trackOffer':await change(a,{index:+v});notify('Added to price history');break
     case 'outline':{
@@ -1245,6 +1343,27 @@ async function click(a,v){
     }
     case 'reuse':if(confirm('Copy these trip preferences into a new request?'))return reset({...trip().brief,start:'',end:''});return
     case 'pasteOffer':return dialog('Review a supplier selection',form('pasteOffer',area('capture','Paste selected supplier text without personal data','',true)+empty('Review all extracted fields. No offer will be saved automatically.'),'Fill comparison fields'))
+    case 'reviewEstimates':{
+      const o=trip().offers[v], f=$('[data-op=package]')
+      if(f.dataset.edited&&!confirm('Replace this draft with the saved estimate?'))return
+      f.reset()
+      delete f.dataset.source
+      f.dataset.edited='1'
+      for(const k of ['supplier','origin','departure','returnDate','valid','terms','description','benefits','evidence'])f.elements[k].value=o[k]||''
+      for(const k of Object.keys(costLabels)){
+        const el=f.elements[k]
+        el.value=o.parts[k]||''
+        el.dataset.kind=estimated(o).includes(k)?'estimate':el.value?'manual':''
+        el.dataset.default=el.dataset.kind==='estimate'?el.value:''
+        el.placeholder=''
+      }
+      $('#allowanceSwitch').hidden=true
+      $('#autoHint').textContent='Replace each estimate with a confirmed cost or zero for an included item. Saving creates a separate comparison.'
+      f.closest('details').open=true
+      packageTotals(f)
+      f.elements[estimated(o)[0]].focus()
+      return
+    }
     case 'copyOffer':{
       const o=trip().offers[v], f=$('[data-op="quote"]')
       switchDesk('Quotes')
@@ -1287,16 +1406,16 @@ async function submit(f){
   }
   if(op==='pasteOffer'){
     const f=$('[data-op="offer"]'),text=values.capture
-    const pick=re=>text.match(re)?.[1]?.replaceAll(',','')||''
-    const draftOffer={
-      supplier:pick(/(?:supplier|company)\s*:?\s*([^\n]+)/i),
-      price:pick(/(?:base|fare|price)\s*:?\s*(?:USD|\$)?\s*([\d,.]+)/i),
-      fees:pick(/(?:fees?|taxes)\s*:?\s*(?:USD|\$)?\s*([\d,.]+)/i),
-      transfer:pick(/transfers?\s*:?\s*(?:USD|\$)?\s*([\d,.]+)/i),
-      departure:pick(/(\d{4}-\d\d-\d\d)/),
-      terms:pick(/((?:refund|cancel)[^\n]*)/i),description:text.slice(0,1500)
+    const draftOffer=parseOffer(text)
+    if(f.dataset.edited&&!confirm('Replace the current supplier fields with the captured quote?'))return
+    f.reset()
+    const selected=ratePick()
+    if(selected){
+      f.elements.origin.value=selected.air.origin
+      f.elements.departure.value=selected.s.start
     }
-    for(const [key,value] of Object.entries(draftOffer))if(value&&!f.elements[key].value)f.elements[key].value=value
+    for(const [key,value] of Object.entries(draftOffer))if(value)f.elements[key].value=value
+    f.dataset.edited='1'
     modal.close();f.elements.supplier.focus()
     return notify('Review terms, base price and fees before saving.')
   }
@@ -1409,9 +1528,16 @@ document.addEventListener('input',e=>{
   if(e.target.id==='reportSearch'){
     for(const node of document.querySelectorAll('[data-report]'))node.hidden=!node.textContent.toLowerCase().includes(e.target.value.toLowerCase())
   }
+  if(e.target.closest('[data-op=offer]'))e.target.form.dataset.edited='1'
   if(e.target.closest('[data-op=package]')){
-    const total=packageSum(Object.fromEntries(new FormData(e.target.form)))
-    $('#packageSum').textContent='Party total '+cash(total)+(trip().brief.budget?' · '+cash(+trip().brief.budget-total)+' remaining':'')
+    const f=e.target.form
+    f.dataset.edited='1'
+    if(e.target.name!=='verified')f.elements.verified.checked=false
+    if(Object.hasOwn(costLabels,e.target.name)){
+      e.target.dataset.kind=e.target.value?'manual':''
+      e.target.placeholder=''
+    }
+    packageTotals(f)
   }
   if(e.target.id==='libraryFilter'){
     for(const node of document.querySelectorAll('[data-record]'))node.parentElement.hidden=!node.textContent.toLowerCase().includes(e.target.value.toLowerCase())

@@ -382,3 +382,9 @@ nav button:focus-visible{outline-offset:-3px}
 
 #deskJump{display:none}
 @media(max-width:700px){.deskNav{display:none}#deskJump{display:block;background:var(--paper);font-weight:600}}
+#allowanceSwitch{border-radius:14px;padding:12px;background:var(--pale);margin:12px 0}
+#allowanceSwitch .check{text-transform:none}
+#packageSum{position:sticky;bottom:10px;background:var(--pale);z-index:1;white-space:pre-line;box-shadow:0 4px 18px #00151918}
+[data-op=package] label small{font-size:12px;font-weight:400}
+[data-op=package] input[data-kind=estimate]{border-style:dashed;border-color:var(--sub)}
+[data-op=package] input[data-kind=rate]{background:var(--pale)}

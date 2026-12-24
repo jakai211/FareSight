@@ -34,7 +34,8 @@ def package(data, now):
         raise HTTPException(422, 'Check trip dates and offer expiration.')
     if not result['evidence']:
         raise HTTPException(422, 'Enter the source you checked.')
-    return dict(result, supplier=title, time=now, parts={k:v/100 for k,v in parts.items()},
+    estimates=','.join(k for k in ('ground','activities','food','tax') if k in str(data.get('estimates','')).split(','))
+    return dict(result, estimates=estimates, supplier=title, time=now, parts={k:v/100 for k,v in parts.items()},
                 fees=parts['tax']/100, transfer=parts['ground']/100, credit=parts['credit']/100,
                 price=(gross-parts['tax']-parts['ground'])/100, loyalty='')
 
@@ -72,6 +73,8 @@ def track_offer(trip, index, now):
     if type(index)!=int or not 0<=index<len(trip['offers']):
         raise HTTPException(422,'Select an offer first.')
     o=trip['offers'][index]
+    if o.get('estimates'):
+        raise HTTPException(422,'Replace planning estimates before tracking a quote.')
     basis='Offer '+str(index+1)+' · '+o['supplier'][:90]
     terms=' | '.join(o.get(k,'') for k in ('origin','departure','returnDate','description','benefits','terms'))[:4000]
     if any(x['basis']==basis for x in trip['observations']):

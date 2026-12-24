@@ -418,6 +418,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(t['observations'][0]['total'],3099.99)
         self.assertEqual(t['booking']['watch'],t['observations'][0]['basis'])
         self.send('trackOffer',409,id=key,index=0)
+        planned=self.send('package',**d,food=250,estimates='food')['trips'][0]['offers'][1]
+        self.assertEqual(planned['estimates'],'food')
+        self.send('trackOffer',422,id=key,index=1)
         client=self.role('client')['trips'][0]
         for key in ['offers','observations','secret-reference','Private vendor','3099.99']:
             self.assertNotIn(key,str(client))
