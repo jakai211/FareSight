@@ -1,5 +1,6 @@
 """Conservative destination boundaries for combined air and hotel searches."""
 import httpx
+import atlas
 from math import radians,cos,sin,asin,sqrt
 from conditions import POINTS,NEAR
 from flights import ARRIVALS, AREAS
@@ -33,7 +34,8 @@ for city,(country,lat,lon,codes) in EXTRA.items():
     CENTERS[city]=(lat,lon)
     CODES[city]=codes
     REGIONS[city]=country
-ALIASES={**NEAR,'New York':'Midtown Manhattan','NYC':'Midtown Manhattan','San Francisco':'Union Square',
+ALIASES={**NEAR,'Union, NJ 07088':'Newark','Union NJ 07088':'Newark','Union New Jersey':'Newark','07088':'Newark',
+         'Orlando, Florida':'Orlando','Orlando, FL':'Orlando','Bahamas':'Nassau','New York':'Midtown Manhattan','NYC':'Midtown Manhattan','San Francisco':'Union Square',
          'Las Vegas':'Las Vegas Strip','Chicago':'Chicago Loop','Los Angeles':'LAX','Honolulu':'Waikiki',
          'Cancun':'Cancún','Miami':'Miami Beach','Washington':'Washington DC','Palm Beach, Florida':'West Palm Beach'}
 KNOWN=set(','.join(CODES.values()).split(','))|{a for codes in AREAS.values() for a in codes}
@@ -41,7 +43,7 @@ def resolve(area):
     key=area.casefold().strip()
     if key in ('palm beach, aruba','aruba'): key='palm beach'
     name=next((a for a in [*CENTERS,*ALIASES] if a.casefold()==key),None)
-    if not name:return
+    if not name:return atlas.resolve(area)
     city=ALIASES.get(name,name)
     lat,lon=CENTERS[city]
     return dict(city=city,country=REGIONS[city],lat=lat,lon=lon,codes=CODES[city].split(','))
@@ -63,6 +65,8 @@ def autocomplete(query):
     import os,re
     from datetime import date
     from store import database,read,write
+    local=atlas.lookup(query)
+    if local:return local
     secret=os.getenv('GEOAPIFY_KEY')
     if not secret or not re.fullmatch(r"[^\W\d_][^\d@/?:]{2,58}",query):return []
     try:

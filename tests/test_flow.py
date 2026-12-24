@@ -886,3 +886,110 @@ class Workflow(unittest.TestCase):
                 store.write(run,key,dict(until=time.time()-1,token='private-fixture'))
             self.assertEqual(self.get()['verifyMs'],0)
             self.assertIn('expired',self.post('verify',403,otp='111111')['detail'])
+    def test_access(self):
+        import store
+        from unittest.mock import patch
+        self.lead()
+        self.lead()
+        email='member@example.test'
+        with patch.object(app,'DEMO',False),patch.object(app,'AGENT','owner@example.test'):
+            key='session:'+self.c.cookies['sid']
+            def role(rev=None):
+                with store.database() as run:
+                    s=store.read(run,key)
+                    s.update(agent=True,email=email if rev else app.AGENT,advisorRevision=rev)
+                    store.write(run,key,s)
+                    return store.read(run,app.space(s))
+            self.send('team',403,address=email,action='invite')
+            a,b=role()['trips']
+            self.send('team',422,address=app.AGENT,action='invite')
+            self.send('team',address=email,action='invite')
+            self.send('team',address=email,action='assign',trip=a['id'])
+            rev=role()['team'][email]['revision']
+            role(rev)
+            state=self.get()
+            self.assertEqual([a['id']],[t['id'] for t in state['trips']])
+            self.assertNotIn('team',state)
+            self.assertNotIn(b['id'],str(state))
+            self.send('message',403,id=b['id'],text='private')
+            self.send('team',403,address=email,action='restore')
+            self.send('settings',403)
+            self.send('message',id=a['id'],text='Welcome')
+            role()
+            for action in ['suspend','restore','reset','remove']:
+                result=self.send('team',action=action,address=email)
+                self.assertEqual(result['teamLog'][0]['action'],action)
+                role(rev)
+                self.send('message',401,id=a['id'],text='no')
+                role()
+            self.assertFalse(self.get()['team'])
+            self.assertFalse(self.get()['trips'][0].get('assigned'))
+
+    def test_enrollment(self):
+        from unittest.mock import patch
+        from urllib.parse import urlparse,parse_qs
+        import pyotp,store
+        email='member@example.test'
+        with patch.object(app,'DEMO',False),patch.object(app,'AGENT','owner@example.test'),patch.dict(os.environ,GOOGLE_CLIENT_ID='fake',GOOGLE_SECRET='fake'),patch.object(app.httpx,'post') as token,patch('google.oauth2.id_token.verify_oauth2_token',return_value=dict(email=email,email_verified=True)):
+            with store.database() as run:
+                key=app.space(store.read(run,'session:'+self.c.cookies['sid']))
+                w=store.read(run,key)
+                app.manage(w,dict(action='invite',address=email))
+                store.write(run,key,w)
+            token.return_value.json.return_value={'id_token':'test-id'}
+            url=self.c.get('/api/google',follow_redirects=False).headers['location']
+            nonce=parse_qs(urlparse(url).query)['state'][0]
+            self.assertEqual(self.c.get('/api/callback?code=ok&state='+nonce,follow_redirects=False).headers['location'],'/#verify')
+            secret=self.get()['setup']
+            self.assertNotIn(secret,str(TestClient(app.app).get('/api/state').json()))
+            self.post('verify',403,otp='bad')
+            state=self.post('verify',otp=pyotp.TOTP(secret).now())
+            self.assertTrue(state['agent'])
+            self.assertFalse(state.get('owner'))
+            self.assertNotIn(secret,str(state))
+            self.assertNotIn('setup',self.get())
+            self.post('verify',403,otp='123456')
+
+    def test_regional_index(self):
+        import atlas,sqlite3,geography
+        from unittest.mock import patch
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp,patch.object(atlas,'PATH',Path(tmp)/'atlas.sqlite'):
+            db=sqlite3.connect(atlas.PATH)
+            airport=dict(iata_code='XYZ',scheduled_service='yes',latitude_deg='11',longitude_deg='22',municipality='Sample',name='Test airport',iso_country='US')
+            def row(i,name,kind,lat='11'):
+                return [str(i),name,'','',lat,'22','P',kind,'US','','NJ','','','','2000','','','','2026-01-01']
+            atlas.build(db,[airport],[('US',[[],row(1,'Sámple','PPL'),row(2,'Local Hotel','HTL'),row(3,'Far','HTL','12')])])
+            db.close()
+            self.assertEqual(atlas.stats()['hotel'],2)
+            self.assertEqual(geography.resolve('Sample')['codes'],['XYZ'])
+            label=self.post('places',query='samp')[0]['label']
+            with patch.object(app,'DEMO',False):
+                results=self.post('options',brief=dict(BRIEF,destination=label,style='Hotel'))
+                self.assertEqual([o['title'] for o in results],['Local Hotel'])
+                self.assertNotIn('estimate',results[0])
+
+    def test_unlisted_stay(self):
+        import market
+        from unittest.mock import patch
+        b=dict(BRIEF,destination='Orlando',style='Hotel',budget='3000',party='2',ages='Adults only')
+        h=dict(title='Fixture House',taxes=True,total=1200,token='secret')
+        a=dict(total=800,land=b['start']+' 13:00',stops=0)
+        s=dict(start=b['start'],air=dict(rows=[a]),stay=dict(checked='2027-01-01',rows=[h]))
+        with patch.object(market,'connected',return_value=True),patch.object(market,'search',return_value=s):
+            result=self.post('options',brief=b)
+            self.assertEqual(result[0]['estimate']['amount'],2000)
+            self.assertNotIn('secret',str(result))
+            self.assertFalse(self.post('options',brief=dict(b,required='Adults only')))
+            self.assertFalse(self.post('options',brief=dict(b,strict='Strict',budget='1800')))
+            h['taxes']=False
+            self.assertFalse(self.post('options',brief=b))
+
+    def test_agency_stays(self):
+        from unittest.mock import patch
+        import services,flights
+        self.assertEqual(flights.airports('Union, NJ 07088')[0],'EWR')
+        with patch.object(services,'DEMO',False):
+            aruba=dict(BRIEF,party='2',ages='Adults only',destination='Aruba',required='Adults only, Beachfront, All inclusive')
+            self.assertIn('Riu Palace Antillas',str(self.post('options',brief=aruba)))
+            self.assertIn('Aventura Hotel',str(self.post('options',brief=dict(BRIEF,destination='Orlando',style='Hotel'))))

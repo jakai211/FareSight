@@ -6,6 +6,7 @@ from providers import enabled
 from research_plan import suggest
 import flights
 import market
+import atlas
 import agency
 from destinations import directory, plans
 from services import contains_price, traveler_text
@@ -90,7 +91,51 @@ def session(run,r):
     key='session:'+r.cookies.get('sid','')
     s=read(run,key)
     check(s and s['until']>time.time(),'Refresh to start a new session',401)
+    if not DEMO and s.get('agent'):
+        if s.get('advisorRevision'):
+            member=read(run,space(s)).get('team',{}).get(s['email'])
+            check(member and member['active'] and member['revision']==s['advisorRevision'],'Access changed. Sign in again.',401)
+        else:
+            check(s['email']==AGENT and AGENT,'Access changed. Sign in again.',401)
     return s
+
+
+def scoped(s,w):
+    if not s.get('advisorRevision'):return w
+    trips=[t for t in w['trips'] if t.get('assigned')==s['email']]
+    ids={t['id'] for t in trips}
+    return dict(w,trips=trips,ledger=[],alerts=[a for a in w['alerts'] if a['trip'] in ids])
+
+
+def manage(w,data):
+    action=data.get('action')
+    email=str(data.get('address','')).lower().strip()
+    team=w.setdefault('team',{})
+    check(email!=AGENT and (action=='assign' and not email or
+        len(email)<=254 and re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email)),'Check the advisor email',422)
+    member=team.get(email)
+    trip=''
+    if action=='invite':
+        check(not member,'Advisor already added',409)
+        team[email]=dict(active=True,revision=uid())
+    elif action=='assign':
+        check(not email or member and member['active'],'Choose an active advisor',422)
+        trip=data.get('trip')
+        t=next((t for t in w['trips'] if t['id']==trip),None)
+        check(t,'Unknown inquiry',404)
+        t['assigned']=email
+    else:
+        check(member and action in ('suspend','restore','reset','remove'),'Unknown advisor or action',422)
+        member['revision']=uid()
+        if action=='reset':member.pop('secret',None)
+        elif action=='remove':
+            del team[email]
+            for t in w['trips']:
+                if t.get('assigned')==email:t.pop('assigned')
+        else:member['active']=action=='restore'
+    audit=w.setdefault('teamLog',[])
+    audit.insert(0,dict(time=now(),action=action,email=email,trip=trip))
+    del audit[250:]
 
 
 def space(s):
@@ -98,14 +143,18 @@ def space(s):
 
 
 def view(s,w,run=None):
+    w=scoped(s,w)
     email=s.get('email','')
     import geography
-    result=dict(geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
+    result=dict(atlas=atlas.PATH.is_file(),geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
                 favorites=w['favorites'].get(email,[]),ai=any(enabled(k) for k in ('','BACKUP_')),
                 library=[visible(e) for e in public_records(w)],
                 testimonials=[t['review'] for t in w['trips'] if t['published']],trips=[])
     if s.get('agent'):
+        if not DEMO and not s.get('advisorRevision'):
+            result.update(owner=True,atlasCounts=atlas.stats(),team=[dict(email=k,active=v['active'],enrolled=bool(v.get('secret')))
+                        for k,v in w.get('team',{}).items()],teamLog=w.get('teamLog',[]))
         for k in ('knowledge','suppliers','ledger','trips','alerts'):
             result[k]=w[k]
         result.update(allSlots=w['slots'],health=overview(w),templates=w.get('templates',[]),
@@ -156,6 +205,10 @@ def state(r:Request,response:Response):
         if not DEMO and r.cookies.get('sid'):
             challenge=read(run,'challenge:'+r.cookies['sid'])
             if challenge:
+                if challenge.get('setup') and challenge['until']>time.time():
+                    member=w.get('team',{}).get(challenge['email'])
+                    if member and not member.get('secret') and member['revision']==challenge['revision']:
+                        result['setup']=challenge['setup']
                 result['verifyMs']=max(0,min(180000,int((challenge['until']-time.time())*1000)))
         if s.get('agent'):
             result['health'].update(flights=flights.connected(),flightCalls=read(run,'flight-meter:'+day()[:7]) or 0,
@@ -168,7 +221,9 @@ def state(r:Request,response:Response):
 def code(r:Request,data:dict):
     with database() as run:
         session(run,r)
-        request_verification(run,str(data.get('email','')).strip().lower(),AGENT)
+        email=str(data.get('email','')).strip().lower()
+        check(email not in read(run,space(session(run,r))).get('team',{}),'Use Google sign-in')
+        request_verification(run,email,AGENT)
     return {'ok':True}
 
 
@@ -178,6 +233,9 @@ def login(r:Request,response:Response,data:dict):
         s=session(run,r)
         key='session:'+r.cookies['sid']
         role=data.get('role')
+        s.pop('advisorRevision',None)
+        w=read(run,space(s))
+        team=w.get('team',{})
         if role=='logout':
             s.update(email='',agent=False)
         elif DEMO:
@@ -185,6 +243,7 @@ def login(r:Request,response:Response,data:dict):
             s.update(email='advisor@example.test' if role=='agent' else 'guest@example.test',agent=role=='agent')
         elif role=='password':
             email=str(data.get('email','')).strip().lower()
+            check(email not in team,'Use Google sign-in')
             password_account(run,email,data,AGENT)
             s.update(email=email,agent=False)
         else:
@@ -197,12 +256,26 @@ def login(r:Request,response:Response,data:dict):
                 raise HTTPException(401,'Invalid Google account')
             check(info.get('email_verified') is True and isinstance(info.get('email'),str) and info['email'])
             email=info['email'].lower()
-            agent=bool(email==AGENT and AGENT)
+            member=team.get(email) if email!=AGENT else None
+            check(not member or member['active'])
+            agent=bool(email==AGENT and AGENT or member)
             if agent:
                 import pyotp
                 secret=os.getenv('TOTP_SECRET')
+                if member:
+                    s['advisorRevision']=member['revision']
+                    secret=member.get('secret')
+                    if not secret:
+                        challenge=read(run,'challenge:'+r.cookies['sid']) or {}
+                        if (challenge.get('email')==email and challenge.get('revision')==member['revision']
+                                and challenge['until']>time.time() and challenge.get('token')==data['credential']):
+                            secret=challenge.get('setup')
+                        r.state.setup=dict(email=email,revision=member['revision'],setup=pyotp.random_base32())
                 check(secret and pyotp.TOTP(secret).verify(str(data.get('otp',''))),'Agent verification required')
-                nonce='totp:'+str(int(time.time()//30))
+                if member and not member.get('secret'):
+                    member['secret']=secret
+                    write(run,space(s),w)
+                nonce='totp:'+email+':'+str(int(time.time()//30))
                 check(not read(run,nonce),'Use the next verification code')
                 write(run,nonce,True)
             s.update(email=email,agent=agent)
@@ -273,7 +346,7 @@ def places(r:Request,data:dict):
     import geography
     with database() as run:
         s=session(run,r)
-    results=geography.autocomplete(str(data.get('query','')).strip())
+    results=geography.autocomplete(str(data.get('query','')).strip()[:60])
     if results:
         with database() as run:
             key='places:'+r.cookies['sid']
@@ -292,6 +365,9 @@ def planner_input(r,data,run=None):
         for field in ('origin','destination'):
             if entry['label']==b[field]:
                 b[field+'Location']=entry
+                if field=='destination' and entry.get('id','').isdigit():
+                    b['location']=entry
+                    continue
                 if entry['codes']:
                     b[field]=entry['codes'][0] if field=='origin' else ('Aruba' if entry['country']=='AW' else entry['city'])
     return b
@@ -305,7 +381,11 @@ def options(r:Request,data:dict):
     b=planner_input(r,data)
     disabled=w['settings'].get('disabled',[])
     library=sources(b,disabled)+public_records(w)
+    if not DEMO:
+        library.extend(dict(x,destination=b['destination']) for x in atlas.nearby(b.get('location'),['hotel','resort'])
+                       if x['style'].title() not in disabled and x['title'] not in {o['title'] for o in library})
     offers=candidates(library,b)
+    rates=market.estimates(b,offers,disabled)
     unique={}
     for item in offers:
         key=(item['destination'],item['title'])
@@ -313,13 +393,12 @@ def options(r:Request,data:dict):
             unique[key].pop('total',None)
         else:
             unique[key]=visible(item,s.get('agent',False))
-    rates=market.estimates(b,offers,disabled)
     for item in list(unique.values()):
         name=item['title']
         if name in rates:
             if rates[name]: item['estimate']=rates[name]
             else:unique.pop((item['destination'],name),None)
-    return list(unique.values())
+    return [o for o in unique.values() if not (b.get('strict')=='Strict' and b.get('budget') and not o.get('estimate'))]
 
 
 @app.post('/api/routes')
@@ -338,7 +417,7 @@ def routes(r:Request,data:dict):
 
 def find_trip(w,s,key):
     t=next((trip for trip in w['trips'] if trip['id']==key),None)
-    check(t and (s['agent'] or (s['email'] and s['email']==t['email'])))
+    check(t and (not s.get('advisorRevision') or t.get('assigned')==s['email']) and (s['agent'] or (s['email'] and s['email']==t['email'])))
     return t
 
 
@@ -395,7 +474,12 @@ def command(r:Request,data:dict):
                     'settings':['promo','intro','brand','kicker'],'entry':['title','notes'] if data.get('public') else []}
             check(not any(contains_price(field(k)) for k in shared.get(op,[])),
                   'Share prices by phone or email only',422)
-        if op=='push':
+        if s.get('advisorRevision'):
+            check(op not in ('settings','record','remove','clear','erase','publish','entry','promotion','supplier','template','slot'))
+        if op=='team':
+            check(agent and not DEMO and email==AGENT and not s.get('advisorRevision'))
+            manage(w,data)
+        elif op=='push':
             check(email and push_key())
             try:
                 subscription(run,email,data.get('subscription'))
@@ -427,6 +511,7 @@ def command(r:Request,data:dict):
                 check(doc and doc['space']==s['space'] and doc['sid']==r.cookies['sid'])
                 t['documents'].append(dict(id=field('attachment'),name=doc['name'],shared=False))
                 run('DELETE FROM records WHERE id=?','upload:'+field('attachment'))
+            if s.get('advisorRevision'):t['assigned']=email
             w['trips'].insert(0,t)
             event='Inquiry received'
         elif op=='favorite':
@@ -603,19 +688,29 @@ def document(r:Request,trip:str,key:str):
         check(q)
         buf=io.BytesIO()
         c=Canvas(buf)
-        c.setFillColorRGB(.02,.28,.26)
-        c.setFont('Times-Bold',28)
-        c.drawString(44,780,read(run,space(s))['settings']['brand']+'  /  Proposal')
+        brand=read(run,space(s))['settings']['brand']
+        def heading():
+            c.setFillColorRGB(.02,.28,.26)
+            c.rect(0,744,596,98,stroke=0,fill=1)
+            c.setFillColorRGB(1,1,1)
+            c.setFont('Helvetica-Bold',10)
+            c.drawString(44,805,'TRAVEL PROPOSAL')
+            c.setFont('Times-Bold',22)
+            c.drawString(44,769,brand[:40])
+            c.setFillColorRGB(.06,.19,.21)
+            c.setFont('Helvetica',12)
+            c.drawRightString(545,30,str(c.getPageNumber()))
+        heading()
         c.setFont('Helvetica',12)
-        y=725
+        y=710
         for item in [t['name'],t['brief']['destination'],traveler_text(q.get('option','')),t['brief']['start']+' to '+t['brief']['end'],
                      'Practice itinerary' if DEMO else 'Subject to supplier confirmation',
                      'Current pricing by phone or email only. Review by '+q['expires'],'',traveler_text(q['details'])]:
             for line in simpleSplit(item,'Helvetica',12,495) or ['']:
                 if y<48:
                     c.showPage()
-                    c.setFont('Helvetica',12)
-                    y=780
+                    heading()
+                    y=710
                 c.drawString(44,y,line)
                 y-=19
         c.save()
@@ -659,7 +754,7 @@ def callback(r:Request,state:str,code:str):
         if e.detail!='Agent verification required':
             raise
         with database() as run:
-            write(run,'challenge:'+r.cookies['sid'],dict(token=token['id_token'],until=time.time()+180))
+            write(run,'challenge:'+r.cookies['sid'],dict(token=token['id_token'],until=time.time()+180,**getattr(r.state,'setup',{})))
         return RedirectResponse('/#verify')
     return response
 
@@ -692,6 +787,7 @@ def assistant(r:Request,data:dict):
         s=session(run,r)
         check(s['agent'])
         w=read(run,space(s))
+    w=scoped(s,w)
     brief=overview(w)
     context=[dict(status=t['status'],departure=t['brief']['start'],destination=t['brief']['destination'],
                   deadline=t['booking'].get('deadline'),tasks=[x.get('date') for x in t['tasks']])

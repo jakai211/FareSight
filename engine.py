@@ -174,7 +174,8 @@ def research(trip, state):
     from services import sources as live
     disabled=state['settings'].get('disabled',[])
     sources=live(brief,disabled)+retrieve([e for e in state['knowledge'] if e['style'].title() not in disabled],query,False)
-    selected=[e for e in state['knowledge'] if e['title'] in trip['choices'] and e['style'].title() not in disabled]
+    from services import public_records
+    selected=[e for e in public_records(state) if e['title'] in trip['choices'] and e['style'].title() not in disabled]
     sources=selected+[e for e in sources if e not in selected]
     suppliers=sorted(state['suppliers'],key=lambda s:-len(words(query)&words(s['notes'])))
     lines=['Requested: '+', '.join(trip['choices']), 'Check occupancy, transfers, baggage, taxes, refund terms and insurance eligibility.',
@@ -206,6 +207,8 @@ def research(trip, state):
         sources.extend(dict(title=name,source='https://'+url,notes='Check dates, admission and access on the official site.',checked=now(),attraction=True)
                        for name,url in ATTRACTIONS.get(location,[]))
         sources.extend(travel_guides(location))
+        import atlas
+        sources.extend(atlas.nearby(brief.get('location'),['port','harbor','restaurant','park','museum','zoo','beach'],6))
     from conditions import forecast
     weather=forecast(brief,selected) if 'Weather' not in disabled else ''
     return dict(summary='\n'.join(lines),sources=sources,checked=now(),weather=weather)

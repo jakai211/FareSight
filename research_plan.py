@@ -70,13 +70,16 @@ def run_plan(t,w,current):
     disabled=settings.get('disabled',[])
     result=dict(comparisons=[],note='',matches=[])
     results=[]
-    choices=[x for x in w['knowledge'] if x.get('directory') and x['title'] in t['choices']
+    from services import public_records
+    choices=[x for x in public_records(w) if x.get('directory') and x['title'] in t['choices']
              and x['style'].title() not in disabled]
     for o in choices:
         result['matches'].append(dict(title=o['title'],reason=o['notes']))
     if b.get('dateMode')=='Undecided' or not connected() or not settings.get('autoRates',DEMO):
         result['note']='Automatic rate checks are off. Use Live flights & hotels for manual research.'
-    elif not choices or choices[0]['style'] not in ('resort','hotel') or {'Flights','Hotel'}&set(disabled):
+    elif ((choices and choices[0]['style'] not in ('resort','hotel')) or
+          (not choices and (not b.get('location') or b.get('style','').lower() not in ('hotel','resort','flexible'))) or
+          {'Flights','Hotel'}&set(disabled)):
         result['note']='Select a hotel and arrival airport manually for this request.'
     else:
         defaults=market.defaults(t,choices)

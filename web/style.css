@@ -453,3 +453,11 @@ img.photo{display:block;width:100%;object-fit:cover}
 .verifyBody small{display:block;text-align:center;margin-top:14px}
 .restartLogin{display:block;text-align:center;font-size:14px;font-weight:600;margin-top:20px;text-underline-offset:4px}
 @media(max-width:720px){.verifyStage{min-height:calc(100svh - 66px)}.verifyCard{max-width:440px;grid-template-columns:minmax(0,1fr)}.verifyView{height:clamp(86px,16svh,140px);background-position:center 53%}.verifyTag{margin-bottom:14px}}
+.mia{font:600 21px var(--font)}
+.plan.quietPlan{display:block}
+.plan.quietPlan .thread,.mobileMia{display:none}
+.locationField{position:relative}
+.locationField [role=listbox]{position:absolute;z-index:3;background:var(--paper);box-shadow:0 12px 32px #021e2326;border:1px solid var(--line);border-radius:14px;width:100%;max-height:min(32dvh,240px);overflow:auto}
+.locationField [role=option]{padding:11px;cursor:pointer;font-size:14px;overflow-wrap:anywhere}
+.locationField [role=option]:hover,.locationField [aria-selected=true]{background:var(--pale)}
+@media(max-width:980px){.mobileMia{display:flex}.plan.hasResults.showMia .thread{display:flex;margin-bottom:16px}.mia{gap:5px}.thread .tools{gap:4px}}

@@ -1,0 +1,15 @@
+# Optional override for a clean checkout. Existing configured deployments can keep their labels.
+services:
+  agency:
+    networks: [default, hosting-web]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: hosting-web
+      traefik.http.routers.faresight.rule: Host(`faresight.duckdns.org`)
+      traefik.http.routers.faresight.entrypoints: websecure
+      traefik.http.routers.faresight.tls: "true"
+      traefik.http.routers.faresight.tls.certresolver: letsencrypt
+      traefik.http.services.faresight.loadbalancer.server.port: "8000"
+networks:
+  hosting-web:
+    external: true

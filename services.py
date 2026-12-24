@@ -20,7 +20,20 @@ CATEGORIES=('Hotel','Resort','Cruise','Adventure','Flights','Transfers','Cars','
 
 def public_records(w):
     disabled=w['settings'].get('disabled',[])
-    return [o for o in w['knowledge'] if o['public'] and o['style'].title() not in disabled]
+    records=[o for o in w['knowledge'] if o['public'] and o['style'].title() not in disabled]
+    # Unpriced additions are separate from the demo's sample rate table.
+    if not DEMO:
+        for dest,area,title,style,tags,notes,url in [
+          ('Aruba','Palm Beach','Hotel Riu Palace Antillas','resort','adult beach inclusive romance',
+           'Adults-only beachfront resort on Palm Beach with a 24-hour all-inclusive plan.',
+           'https://www.riu.com/en/hotel/aruba/palmbeach/hotel-riu-palace-antillas'),
+          ('Orlando','Orlando','Universal’s Aventura Hotel','hotel','parks',
+           'Walk to Volcano Bay or take a shuttle to the parks. Admission is separate.',
+           'https://www.universalorlando.com/web/en/us/places-to-stay/universals-aventura-hotel')]:
+            if style.title() not in disabled and not any(o['title']==title for o in records):
+                records.append(dict(destination=dest,area=area,title=title,style=style,public=True,
+                               tags=tags.split(),notes=notes,directory=True,source=url,checked='2026-12-24'))
+    return records
 
 
 def contains_price(value):

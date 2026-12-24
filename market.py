@@ -22,7 +22,7 @@ def defaults(t, library):
     b=t['brief']
     dest=b['destination'].removeprefix('The ')
     matched=next((x for x in library if x['title'] in t['choices'] and x.get('directory')),None)
-    area=matched['area'] if matched else dest
+    area=matched['area'] if matched and geo.resolve(matched['area']) else dest
     region=matched['destination'] if matched else dest
     arrival={'Maui':'OGG','Corfu':'CFU','Tokyo':'HND,NRT','Grindelwald':'ZRH','Andermatt':'ZRH',
              'Royal Naval Dockyard':'BDA','Nassau':'NAS','San Juan':'SJU','Cancún':'CUN',
@@ -98,7 +98,9 @@ def hotel_rows(body,center):
         inclusive=price(rates.get('extracted_after_taxes_fees'))
         total=rates['extracted_after_taxes_fees'] if inclusive else rates.get('extracted_lowest')
         if price(total):
-            rows.append(dict(title=text(item['name']),total=total,taxes=inclusive,token=item.get('property_token') if isinstance(item.get('property_token'),str) else None,
+            amenities=item.get('amenities')
+            features=[x.lower() for x in amenities if isinstance(x,str)] if isinstance(amenities,list) else []
+            rows.append(dict(features=sorted(set(features)&{'beachfront','all inclusive','all-inclusive','adults only','kid-friendly'}),title=text(item['name']),total=total,taxes=inclusive,token=item.get('property_token') if isinstance(item.get('property_token'),str) else None,
                         rating=item.get('overall_rating') if price(item.get('overall_rating')) else None))
     return sorted({(r['title'],r['total'],r['taxes'],r['token']):r for r in rows}.values(),key=lambda x:x['total'])[:12]
 
@@ -170,7 +172,7 @@ def search(b,data,disabled,fresh=False):
     center=geo.resolve(area)
     if end<=start or b.get('group')=='yes':
         raise HTTPException(422,'Check dates or request an advisor occupancy review.')
-    if air and not set((origin+','+arrival).split(','))<=geo.KNOWN:
+    if air and not set((origin+','+arrival).split(','))<=geo.KNOWN and any(c not in geo.KNOWN and not geo.atlas.airport(c) for c in (origin+','+arrival).split(',')):
         raise HTTPException(422,'Unsupported airport. Confirm with the advisor.')
     if stay and (not center or (air and not set(arrival.split(','))<=set(center['codes']))):
         raise HTTPException(422,'Hotel area and arrival airports must match a supported region.')
@@ -323,24 +325,43 @@ def check_one(notify):
 def estimates(b,offers,disabled):
     """Return only tax-inclusive combined public search amounts, never agency feed prices."""
     picks=[o for o in offers if o.get('directory') and o['style'] in ('hotel','resort')]
-    if not connected() or not picks or b['destination'].lower() in ('open','anywhere') or b.get('extras') or b.get('dateMode')=='Undecided':
+    style=b.get('style','').lower()
+    if style not in ('','flexible','hotel','resort','any') or not connected() or b['destination'].lower() in ('open','anywhere') or b.get('extras') or b.get('dateMode')=='Undecided':
         return {}
-    criteria=defaults(dict(brief=b,choices=[picks[0]['title']]),picks)
+    criteria=defaults(dict(brief=b,choices=[picks[0]['title']] if picks else []),picks)
     try:
-        s=search(b,dict(criteria,scope='Flights + hotels'),disabled,fresh=True)
+        s=search(b,dict(criteria,scope='Flights + hotels'),disabled)
     except HTTPException:
         return {}
     flights=[r for r in s['air'].get('rows',[]) if r['land'][:10]==s['start'] and
              ('Nonstop' not in b.get('required','') or not r['stops'])]
     if not flights:return {}
     from research_plan import normalized
+    from engine import candidates
+    from services import contains_price
+    known={normalized(o['title']) for o in picks}
+    for h in s['stay'].get('rows',[]):
+        key=normalized(h['title'])
+        if not key or key in known or not h['taxes'] or contains_price(h['title']):continue
+        kind='resort' if re.search(r'\bresort\b',h['title'],re.I) else 'hotel'
+        if kind.title() in disabled:continue
+        features=h.get('features',[])
+        tags=[tag for label,tag in [('adults only','adult'),('kid-friendly','family'),('all inclusive','inclusive'),
+                                    ('all-inclusive','inclusive'),('beachfront','beach')] if label in features]
+        if 'adult' in tags and b['ages'].lower()!='adults only':continue
+        item=dict(title=h['title'],destination=b['destination'],area=criteria['area'],style=kind,public=True,
+                  tags=tags,notes=('Beachfront. ' if 'beach' in tags else '')+'Found for your dates. Verify room type and availability.')
+        if candidates([item],b):
+            offers.append(item)
+            picks.append(item)
+            known.add(key)
     estimates={}
     for item in picks:
         matches=[h for h in s['stay'].get('rows',[]) if h['taxes'] and normalized(h['title'])==normalized(item['title'])]
         if not matches:continue
         amount=round(min(h['total'] for h in matches)+min(f['total'] for f in flights),2)
         over=bool(b.get('budget') and amount>float(b['budget']))
-        if over and (b.get('strict')=='Strict' or amount>float(b['budget'])+float(b.get('margin') or 500) or not b.get('required')):
+        if over and (b.get('strict')=='Strict' or amount>float(b['budget'])+float(b.get('margin') or 500)):
             estimates[item['title']]=None
         else:
             estimates[item['title']]=dict(amount=amount,above=over,checked=s['stay']['checked'])

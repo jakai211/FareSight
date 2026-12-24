@@ -29,6 +29,7 @@ const empty=t=>`<p class="muted">${t}</p>`
 const styles=['Flexible','Resort','Cruise','Hotel','Adventure']
 const photo=s=>`<div class="photo p${Math.max(0,['hotel','cruise','resort','adventure'].indexOf(s.toLowerCase()))}"></div>`
 const source=s=>/^https:\/\//i.test(s)?`<a target="_blank" rel="noopener noreferrer" href="${esc(s)}">Source ↗</a>`:esc(s)
+let minimized=false
 let state, openChat=false, page='', active='', timer
 let draft=JSON.parse(sessionStorage.getItem('draft')||'{"brief":{},"history":[],"choices":[]}')
 let ref=new URLSearchParams(location.search).get('ref')||''
@@ -177,8 +178,9 @@ function art(dest,style,title=''){
  return `<div class="photo actual" role="img" aria-label="${esc(dest)} destination photo" style="background-position:${(i%5)*25}% ${Math.floor(i/5)*100/3}%"></div>`
 }
 function browse(){
-  const chosen=getSetting('featured','Bahamas')
-  const list=places.map((p,i)=>[...p,i]).sort((a,b)=>Number(b[0]===chosen)-Number(a[0]===chosen))
+  const chosen=getSetting('featured','')
+  const offset=Math.floor(Date.now()/86400000)%places.length
+  const list=places.map((_,i)=>[...places[(i+offset)%places.length],(i+offset)%places.length]).sort((a,b)=>Number(b[0]===chosen)-Number(a[0]===chosen))
   return list.filter(p=>enabled(p[2])).map(([dest,copy,type,season,cls,i])=>{
     return `<article class="postcard" data-name="${dest}" data-type="${type}" data-season="${season}">
     ${btn(`${art(dest,type)}<span class="type">${type}</span><div class="caption"><span>${esc(dest)}<small>${copy}</small></span>${icon('arrow')}</div>`,'place','cover',i)}
@@ -186,6 +188,15 @@ function browse(){
   }).join('')
 }
 const enabled=k=>!(state.settings.disabled||[]).includes(k)
+function dailyStays(items,day=Math.floor(Date.now()/86400000)){
+ const groups=new Map()
+ for(const o of items.filter(o=>['hotel','resort'].includes(o.style?.toLowerCase()))){
+   if(!groups.has(o.destination))groups.set(o.destination,[])
+   groups.get(o.destination).push(o)
+ }
+ const regions=[...groups.values()]
+ return regions.slice(day%regions.length).concat(regions.slice(0,day%regions.length)).slice(0,6).map(group=>group[Math.floor(day/regions.length)%group.length])
+}
 function home(){
  const picks=state.trips.filter(t=>!['Completed','Canceled'].includes(t.status))
  const tour=state.email&&!state.agent
@@ -210,9 +221,7 @@ function home(){
   <form id="filters" hidden>${select('name','Destination',['All',...new Set(places.map(x=>x[0]))])+select('type','Trip type',['All',...styles.slice(1)])+select('season','Season',['All','Spring','Summer','Fall','Winter'])+field('price','Your budget (optional)','number')}
   <small class="wide">Your advisor checks current rates and contacts you by email or phone.</small></form>
   <div class="atlas">${browse()}</div><p hidden id="noMatches">No matching ideas. Try a wider filter or describe the trip above.</p></section>
-  <section class="wrap browseLibrary">${group('Explore the directory · '+state.library.length+' ideas',
-   '<input id="publicFilter" type="search" aria-label="Search vacation ideas" placeholder="Try Nassau, all-inclusive, water park or Rome">'+
-   '<div class="directoryList">'+state.library.map((o,i)=>`<button type="button" class="listing" data-act="startIdea" data-value="${i}" data-info="${esc([o.title,o.notes,o.destination,o.area,o.style,...(o.tags||[])].join(' ').toLowerCase())}">${art(o.destination,o.style,o.title)}<span><b>${esc(o.title)}</b><small>${esc(o.area||o.destination)} · ${esc(o.style)}</small></span></button>`).join('')+'</div><p id="directoryEmpty" hidden>No matches. Describe your idea above for a custom search.</p>')}</section>
+  <section class="wrap"><h2>Stays to inspire your next trip</h2><div class="directoryList">${dailyStays(state.library).map(o=>btn(art(o.destination,o.style,o.title)+'<span><b>'+esc(o.title)+'</b><small>'+esc(o.destination)+'</small></span>','startIdea','listing',state.library.indexOf(o))).join('')}</div></section>
   ${getSetting('promo','')&&state.settings.until>=clockDay()?`<div class="wrap promo"><strong>${esc(state.settings.promo)}</strong> · Through ${esc(state.settings.until)} ${btn('Ask about this offer','idea','soft',state.settings.promo)}</div>`:''}
   <section class="wrap editorial" id="advice"><div class="photo b3"></div><div><div class="overline">THE PERSONAL TOUCH</div><h2>From a first idea<br>to a <em>real itinerary.</em></h2>
   ${[['01','Describe the trip','Tell us your dates, who’s coming and what matters to you.'],['02','Compare your favorites','Choose up to four options and request a quote for each.'],['03','Meet your advisor','Your advisor checks supplier rates, answers questions and confirms the details with you.']].map(x=>`<div class="step"><i>${x[0]}</i><div><b>${x[1]}</b><p>${x[2]}</p></div></div>`).join('')}
@@ -357,7 +366,8 @@ function costCards(t){
 function matchedAlternatives(){
  const b=draft.brief, dest=b.destination.toLowerCase().replace(/^the /,'')
  const types=[...new Set(state.library.filter(o=>[o.destination.toLowerCase(),o.area?.toLowerCase()].includes(dest)).map(o=>o.style.toLowerCase()))]
- return empty(types.length?'No match for this trip type and party. Check occupancy or try another type.':'This destination is outside the current directory. You can request a custom search.')+
+ if(b.required||b.strict==='Strict'&&b.budget)return empty('No verified match for '+esc(b.required||'your strict budget')+'. Edit your requirements or request a custom search.')
+ return empty(types.length?'No match for this trip type and party. Check occupancy or try another type.':'I couldn’t confirm a match for these dates. Request a custom search or try different dates.')+
   types.filter(x=>x!==b.style.toLowerCase()).map(x=>btn('Try '+esc(x),'tryType','soft',x)).join('')
 }
 function alternateAirports(origin){
@@ -385,6 +395,14 @@ function clarified(text,b,reply){
    changes.destination=item.destination
   }
  }
+ if(best<0){
+   for(const place of state.locations||[]){
+     const city=place.city.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+     if((' '+words.replace(/[.,!?]/g,' ')+' ').includes(' '+city+' ')){changes.destination=place.city;break}
+   }
+ }
+ if(/\bhotels?\b/i.test(text)&&!/\bresorts?\b/i.test(text))changes.style='Hotel'
+ else if(/\bresorts?\b/i.test(text)&&!/\bhotels?\b/i.test(text))changes.style='Resort'
  if(best<0&&changes.origin&&changes.destination?.toLowerCase()===changes.origin.toLowerCase())delete changes.destination
  if(best<0&&/surprise me|anywhere|no destination/i.test(text))changes.destination='Anywhere'
  if(best<0&&!changes.destination&&!b.destination){
@@ -480,9 +498,9 @@ function showCooldown(){
  tick()
 }
 function conversation(){
-  return `<div class="row"><b>${icon('sparkle')} Trip planner</b><div class="tools">${page==='plan'?btn('Start over','reset'):sym('expand','expand','Expand chat')}${sym('minus','collapse','Minimize')}</div></div>
+  return `<div class="row"><b class="mia"><svg aria-hidden="true" viewBox="0 0 40 40" width="36" height="36"><circle cx="20" cy="20" r="20" fill="#b7eadb"/><path fill="#38242b" d="M5 31Q1 3 20 3T35 31Z"/><path fill="#08746b" d="M6 34Q20 17 34 34Q20 46 6 34"/><path fill="#edb58f" d="M10 15Q17 14 20 8Q24 14 30 15V20A10 10 0 0 1 10 20"/><path stroke="#422539" stroke-width="2" d="M16 18v2m8-2v2m-7 3q3 3 6 0" fill="none"/></svg>Mia</b><div class="tools">${page==='plan'?btn('Start over','reset'):sym('expand','expand','Expand chat')}${sym('minus','collapse','Minimize')}</div></div>
    <div class="history" aria-live="polite">${draft.history.length?draft.history.map(([who,msg])=>`<p class="${who}">${esc(msg)}</p>`).join(''):'<p>Where would you like to go? Tell me about your dates, travelers and must-haves.</p>'}</div>
-   <small data-countdown role="status"></small><small>${state.ai?'AI enabled · Use fictional details only':'Guided planning · AI disconnected'}</small>${state.canConnect?btn(state.ai?'Manage AI':'Connect AI','connectAI','soft'):''}${composer()}`
+   <small data-countdown role="status"></small><small>${state.ai?'AI trip planner · Leave out sensitive details':'Guided trip planner'}</small>${state.canConnect?btn(state.ai?'Manage AI':'Connect AI','connectAI','soft'):''}${composer()}`
 }
 const musts=['Adults only','Family friendly','Beachfront','All inclusive','Nonstop']
 function partyState(b){
@@ -506,12 +524,10 @@ function travelers(b){
 function details(){
  const b=draft.brief,ready=['destination','origin','start','end','party','ages'].every(k=>b[k])&&!b.flexibility?.includes('provisional')
  const mode=b.dateMode||(b.flexibility?'Flexible dates':'Exact dates')
- const list=(id,values)=>`<datalist id="${id}">${[...new Set(values.filter(Boolean))].map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist>`
  const detailsBlock=(title,body,open)=>`<details class="wide tripFold" ${open?'open':''}><summary>${esc(title)}</summary><div class="fields">${body}</div></details>`
- const place=(k,label,id)=>field(k,label,'text',b[k],true).replace('<input',`<input list="${id}" autocomplete="off"`)
+ const place=(k,label,id)=>`<div class="locationField"><label for="${id}Input">${label}</label><input id="${id}Input" name="${k}" required value="${esc(b[k])}" role="combobox" aria-autocomplete="list" aria-controls="${id}" aria-expanded="false" autocomplete="off"><div role="listbox" aria-label="${label}" id="${id}" hidden></div></div>`
  const route=place('origin','Flying from','origins')+place('destination','Where to?','places')+
- list('origins',[...(state.locations||[]).map(x=>x.label),'Newark','New York','Chicago','Boston','Miami','Philadelphia','Orlando','Dallas','Atlanta','Houston','Washington','Seattle','Los Angeles','Denver','San Francisco','JFK','EWR','LGA','PHL','BOS','MIA','LAX','SFO','ORD','ATL'])+
- list('places',['Anywhere',...(state.locations||[]).map(x=>x.label),'Caribbean','Palm Beach, Aruba','Palm Beach, Florida',...state.library.flatMap(o=>[o.destination,o.area]).filter(v=>v!=='Palm Beach')])+
+ (state.atlas?'<small>Place data from <a href="https://www.geonames.org/" rel="noopener" target="_blank">GeoNames</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a> and OurAirports</small>':'')+
  (state.geoEnabled?'<small><a href="https://www.geoapify.com/" target="_blank" rel="noopener">Powered by Geoapify</a></small>':'')+
  select('dateMode','Timing' ,['Exact dates','Flexible dates','Flexible departure','Flexible return','Choose a month','Undecided'],mode)+
  `<div class="wide fields" data-exact ${['Choose a month','Undecided'].includes(mode)?'hidden':''}>${field('start','Departure','date',b.start,true)+field('end','Return','date',b.end,true)}</div>
@@ -627,6 +643,7 @@ function verification(){
  <div class="verifyBody"><div class="verifyTag"><img width="28" height="28" src="/icon.svg" alt=""> Advisor access</div>
  <h1 id="verifyTitle">Verify your sign-in</h1>
  <form data-op="verify">
+ ${state.setup?'<p>Add FareSight to your authenticator with this private time-based setup key. Keep it to yourself.</p><code style="overflow-wrap:anywhere">'+esc(state.setup)+'</code>':''}
  <p id="otpHelp">Open your authenticator app and enter the six digits shown for FareSight.</p>
  <div class="row"><label for="otp">Authenticator code</label><span class="verifyTime" role="timer" aria-label="Sign-in time remaining"></span></div>
  <input id="otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" aria-describedby="otpHelp otpError" placeholder="000000" required>
@@ -678,7 +695,7 @@ function render(){
   aside.innerHTML=''
   if(page==='compare'&&draft.results)main.innerHTML=compare()
   else if(page==='plan'){
-    main.innerHTML=`<div class="wrap plan ${draft.results?'hasResults':''}"><section class="panel thread">${conversation()}</section><div>${draft.results?options():details()}</div></div>`
+    main.innerHTML=`<div class="wrap plan ${minimized?'quietPlan':''} ${draft.results?'hasResults':''}"><section class="panel thread">${conversation()}</section><div>${draft.results?options():details()}</div></div>`
     const f=$('[data-op=options]');if(f)syncPlanner(f)
   }else if(page==='detail'&&draft.results?.[draft.index]){
     const item=draft.results[draft.index]
@@ -690,6 +707,7 @@ function render(){
   }else if(page==='trips')main.innerHTML=workspace()
   else if(page==='verify')verification()
   else main.innerHTML=home()
+  if(page==='plan'&&(minimized||draft.results))aside.innerHTML=btn(icon('chat')+' Mia','float','primary '+(minimized?'':'mobileMia'))
   if(page!=='plan'&&page!=='verify'&&(!state.agent||page==='detail')&&(openChat||draft.history.length||page==='detail'||draft.results)){
     aside.innerHTML=openChat?`<section class="panel thread">${conversation()}</section>`:btn(icon('chat')+' Planner','float','primary')
   }
@@ -730,6 +748,7 @@ function urgency(t){
  if(!running(t))return '9999'
  return deadlines(t)[0]?.[0]||'9998'
 }
+const canManage=()=>state.owner||state.demo||state.preview
 function overview(queue){
  const trips=state.trips.filter(running),today=clockDay()
  const due=trips.flatMap(t=>deadlines(t).map(([d,title])=>({d,title,t}))).sort((a,b)=>a.d.localeCompare(b.d))
@@ -745,7 +764,7 @@ function overview(queue){
     const summary=last?cash(last.total)+(delta?' · '+(delta<0?'↓ ':'↑ ')+cash(Math.abs(delta)):'')+' · Low '+cash(Math.min(...series.map(o=>o.total))):'Awaiting first price'
     return btn(esc(t.name+' · '+t.brief.destination+' · '+ref+' · '+summary),'trip','line',t.id)
   },'Record a price in an inquiry to start a watch.')),
-  Updates:panel('Recent updates',rows(state.alerts.slice(0,10),a=>btn(esc(a.event)+' · '+date(a.time),'trip','line',a.trip))+btn('Dismiss updates','clear','soft')),
+  Updates:panel('Recent updates',rows(state.alerts.slice(0,10),a=>btn(esc(a.event)+' · '+date(a.time),'trip','line',a.trip))+(canManage()?btn('Dismiss updates','clear','soft'):'')),
   Inquiries:queue,
   Assistant:panel('Private assistant',form('assistant',area('prompt','Ask about trips or deadlines','',true),'Ask assistant')+empty('Answers are for review. No changes are made.'))
  }
@@ -760,7 +779,7 @@ function toolsPanel(){
 }
 function diagnostics(){
  const h=state.health||{}
- const rows=[['Process uptime',h.uptime===undefined?'Browser preview':Math.floor(h.uptime/60)+' minutes'],['Primary AI',h.models?.[0]],['Backup AI',h.models?.[1]],['Flights and hotels',h.flights],['Search attempts this month',h.flightCalls??'Refresh for count'],['Monthly search cap',h.flightLimit??0],['Destination guides',h.guides],['Travel feed',h.research],['Watch feed',h.watch],['Email',h.mail],['Last backup',h.backup||'No snapshot recorded'],['AI calls today',h.daily??0],['Daily limit',h.limit??0],...Object.entries(h.metrics||{})]
+ const rows=[['Process uptime',h.uptime===undefined?'Browser preview':Math.floor(h.uptime/60)+' minutes'],['Primary AI',h.models?.[0]],['Backup AI',h.models?.[1]],['Flights and hotels',h.flights],['Search attempts this month',h.flightCalls??'Refresh for count'],['Monthly search cap',h.flightLimit??0],['Destination guides',h.guides],['Travel feed',h.research],['Watch feed',h.watch],['Email',h.mail],['Last backup',h.backup||'No snapshot recorded'],['AI calls today',h.daily??0],['Daily limit',h.limit??0],...Object.entries(h.metrics||{}),...Object.entries(state.atlasCounts||{}).map(([k,v])=>['Regional index · '+k,v])]
  return panel('Service status',empty('Configuration and process counters. Provider billing is tracked separately.')+rows.map(([k,v])=>`<div class="line">${esc(k)}<b>${typeof v==='boolean'||v===undefined?(v?'Configured':'Off'):esc(v)}</b></div>`).join(''))
 }
 function insertTemplates(kind){
@@ -892,6 +911,8 @@ function routeCosts(t){
 function workspace(){
   if(!state.email)return `<div class="wrap narrow"><h1>My trips</h1><p>Sign in with the email from your request to review proposals, messages and travel documents.</p>${btn('Sign in','account','primary')}</div>`
   const tabs=state.agent?['Overview','Inquiries','Suppliers','Calendar','Finances','Templates','Knowledge','Research','Settings','Status']:['My trips','Favorites']
+  if(state.owner)tabs.push('Advisors')
+  else if(state.agent&&!state.demo&&!state.preview)tabs.splice(2,tabs.length-2,'Calendar','Research')
   if(!tabs.includes(tab))tab=tabs[0]
   return `<div class="wrap dashboard"><div class="row"><h1>${state.agent?'Advisor workspace':'My trips'}</h1>
     ${btn(state.agent?'＋ New inquiry':'Plan a trip','reset','primary')}</div>
@@ -915,8 +936,8 @@ function section(){
     case 'Suppliers':return panel('Directory',removable('suppliers',o=>`<div><b>${esc(o.title)}</b> ${source(o.url)}<p>${esc(o.notes)}</p></div>`))+
       panel('Add supplier',form('supplier',field('title','Company','text','',true)+field('url','HTTPS booking link','url')+area('notes','Destinations, specialties and benefits'),'Save supplier'))
     case 'Research':return archive(trips)+insights(trips)
-    case 'Calendar':return timelineList(trips.filter(running))+
-      panel('Consultation availability',rows(state.allSlots,(s,i)=>`<p>${esc(s)} ${state.slots.includes(s)?btn('Remove','remove','soft','slots:'+i):'Reserved or past'}</p>`)+form('slot',field('slot','Start time · UTC','datetime-local','',true),'Add availability'))
+    case 'Calendar':return timelineList(trips.filter(running))+(canManage()?
+      panel('Consultation availability',rows(state.allSlots,(s,i)=>`<p>${esc(s)} ${state.slots.includes(s)?btn('Remove','remove','soft','slots:'+i):'Reserved or past'}</p>`)+form('slot',field('slot','Start time · UTC','datetime-local','',true),'Add availability')):'')
     case 'Finances':{
       const sum=k=>state.ledger.reduce((s,o)=>s+(o.kind===k?o.total:0),0)
       return panel('Manual ledger · USD',`<h3>Net ${cash(sum('Commission')-sum('Expense'))}</h3><p>Expected ${cash(sum('Expected commission'))} · Received ${cash(sum('Commission'))} · Expenses ${cash(sum('Expense'))}</p>`+
@@ -928,6 +949,10 @@ function section(){
         '<details class="wide"><summary>Optional exact package price</summary>'+field('total','USD','number')+field('expires','Valid through','date')+
         field('origin','Departure')+field('party','Travelers','number')+field('ages','Child ages / Adults only')+field('start','Start','date')+field('end','End','date')+'</details>'+
         tick('verified','Source checked by me')+tick('public','Authorized for public display'),'Save source'))
+    case 'Advisors':return panel('Advisor access',empty('Add a Google account, then share your site link privately. Each advisor sets up their own authenticator on first sign-in and sees only assigned inquiries. No email is sent.')+
+      form('team',field('address','Google account','email','',true),'Add advisor')+
+      rows(state.team,m=>`<article><h3>${esc(m.email)}</h3><small>${!m.active?'Suspended':m.enrolled?'Enrolled':'Awaiting setup'}</small><div class="chips">${[m.active?'Suspend':'Restore','Reset','Remove'].map(label=>btn(label==='Reset'?'Reset authenticator':label,'manage','soft',label.toLowerCase()+' '+m.email)).join('')}</div></article>`))+
+      panel('Recent access changes',rows(state.teamLog.slice(0,25),x=>`<p>${date(x.time)} · ${esc(x.action)} · ${esc(x.email||'Owner')} ${esc(x.trip)}</p>`))
     case 'Settings':return customize()+
         panel('Review moderation',rows(trips.filter(t=>t.review),t=>`<p>${esc(t.review)} ${btn(t.published?'Hide':'Publish','publish','soft',t.id)}</p>`))
     case 'Favorites':return panel('Saved ideas',rows(state.favorites,v=>btn(esc(v),'savedIdea','soft',v)+btn('Remove','favorite','soft',v)))+btn('Refer a friend','refer','primary')
@@ -1308,7 +1333,7 @@ function advisor(t){
       `<p>${cash(allocated)} allocated · ${cash(pending)} outstanding</p>`+
       people.map((x,i)=>`<div class="line">${esc(x.label)} · ${cash(x.cost)} · ${cash(x.cost-x.settled)} due ${btn('Remove','removeMember','soft',i)}</div>`).join('')+
       form('member',field('label','Nickname or initials','text','',true)+field('cost','Assigned expenses USD','number',0,true)+field('settled','Already paid USD','number',0,true),'Add traveler'))
-  const tasks=group('Timeline & follow-ups',t.timeline.map(x=>`<p>${date(x.time)} · ${esc(x.event)}</p>`).join('')+(t.tasks||[]).map((x,i)=>btn(esc((x.done?'✓ ':'○ ')+x.title+' · '+x.date),'toggleTask','line',i)).join('')+form('task',field('title','Task','text','',true)+field('date','Due','date','',true),'Schedule follow-up')+btn('Erase inquiry','erase','soft'))
+  const tasks=group('Timeline & follow-ups',t.timeline.map(x=>`<p>${date(x.time)} · ${esc(x.event)}</p>`).join('')+(t.tasks||[]).map((x,i)=>btn(esc((x.done?'✓ ':'○ ')+x.title+' · '+x.date),'toggleTask','line',i)).join('')+form('task',field('title','Task','text','',true)+field('date','Due','date','',true),'Schedule follow-up')+(canManage()?btn('Erase inquiry','erase','soft'):''))
   return {research,contact,suggestions,comparison,packages,history:historyPane,booking,tasks}
 }
 let deskTrip='',deskPage='Brief'
@@ -1360,7 +1385,8 @@ function desk(t,brief,proposals,messages,files){
 
 
 function tripView(t){
- const brief=panel('Trip brief',`<p>${esc(t.choices.join(', '))}</p>${state.agent?`<p>${esc(t.email)} · ${esc(t.phone)} · ${esc(t.referral)}</p>`:''}
+ const assignment=state.owner?form('assign',select('address','Assigned advisor',['Owner',...state.team.filter(m=>m.active||m.email===t.assigned).map(m=>m.email)],t.assigned),'Assign'):''
+ const brief=panel('Trip brief',assignment+`<p>${esc(t.choices.join(', '))}</p>${state.agent?`<p>${esc(t.email)} · ${esc(t.phone)} · ${esc(t.referral)}</p>`:''}
     ${Object.entries(t.brief).filter(([,v])=>v&&typeof v!=='object').map(([k,v])=>`<div class="line"><b>${esc(k)}</b> ${esc(v)}</div>`).join('')}
     ${t.slot?'<p>Consultation · '+date(t.slot)+'</p>':''}`)
  const proposals=panel('Proposals',rows([...t.quotes].reverse(),q=>quoteCard(t,q),'Waiting for a verified quote.')+(state.agent?insertTemplates('Proposal')+form('quote',select('option','Vacation option',t.choices)+field('total','Private total USD · advisor only','number','',true)+field('expires','Valid through','date','',true)+area('details','Traveler summary · no pricing','',true),'Publish proposal'):''))
@@ -1416,8 +1442,8 @@ function reviseRequest(text,b,local){
    const key=value==='Nonstop'?'non[- ]?stop':value.replace(' ','[- ]')
    const clause=text.split(/[.;,]|\bbut\b/i).find(part=>new RegExp(key,'i').test(part))
    if(!clause)continue
-   if(/no longer|optional|remove|don't need|not required|not a must|without|do not need/i.test(clause))requirements.delete(value)
-   else if(/must|require|need|only|have to/i.test(clause)){
+   if(/no longer|optional|remove|don['’]t need|not required|not a must|without|do not need|\b(?:no|not|skip|avoid)\b/i.test(clause))requirements.delete(value)
+   else if(!/prefer|ideally|if possible|nice to have/i.test(clause)&&(/must|require|need|only|have to|want/i.test(clause)||/\b(?:want|need|require|must)\b/i.test(text))){
      requirements.add(value)
      if(value==='Family friendly')requirements.delete('Adults only')
      if(value==='Adults only')requirements.delete('Family friendly')
@@ -1429,11 +1455,21 @@ function reviseRequest(text,b,local){
  return local
 }
 
+function startsNewTrip(text,b){
+ if(/\b(new trip|start over|different trip)\b/i.test(text))return true
+ if(!b.destination||!parseTrip(text).start||!/\bfrom\b/i.test(text)||!/\b(?:adults?|family|honeymoon)\b/i.test(text))return false
+ const next=clarified(text,{},{}).destination
+ return !!next&&next.toLowerCase()!==b.destination.toLowerCase()
+}
 async function ask(text){
   if(Date.now()<cooldown)return notify('Please wait '+Math.ceil((cooldown-Date.now())/1000)+'s or use the form.')
   if(draft.history.at(-1)?.[1]==='Checking trip details…')return
-  const current=draft
   rememberForm()
+  minimized=false
+  if(startsNewTrip(text,draft.brief)){
+    draft={brief:{},history:[],choices:[]}
+  }
+  const current=draft
   draft.history.push(['me',text],['bot','Checking trip details…'])
   draft.results=null
   draft.choices=[]
@@ -1443,8 +1479,7 @@ async function ask(text){
   try{
     const brief=Object.fromEntries(['origin','destination','start','end','style','budget','party','purpose','priority'].map(k=>[k,draft.brief[k]]))
     reply=await api('ask',{text,brief})
-    if(/[$€£]|\b(?:usd|dollars?)\b|(?:cost|price|total|rate)\s*(?:is|:)?\s*\d/i.test(reply.reply))reply.reply='Your advisor will check current pricing by phone or email.'
-    if(state.ai)reply.reply=(reply.provider||'Guided mode · AI unavailable')+' · '+reply.reply
+    if(/[$€£]|\b(?:usd|dollars?|price|pricing|rates?)\b/i.test(reply.reply))reply.reply=''
     if(current!==draft)return
     const local=clarified(text,draft.brief,reply.fields)
     if(/palm beach/i.test(text))local.destination=/aruba/i.test(text)?'Aruba':/florida/i.test(text)?'Palm Beach, Florida':'Palm Beach'
@@ -1467,7 +1502,8 @@ async function ask(text){
     if(+draft.brief.kids>(draft.brief.ages?.match(/\d+/g)||[]).length)reply.reply='What ages will the children be at check-in?'
     if((draft.brief.ages||'').split(',').some(x=>x.trim()&&+x<2)&&!['Own seat','On lap'].includes(draft.brief.seating))reply.reply='Will your infant fly on a lap or in their own seat?'
     if(draft.brief.destination==='Palm Beach')reply.reply='Which Palm Beach do you mean, Aruba or Florida?'
-    draft.brief.preferences=[draft.brief.preferences,text].filter(Boolean).join('\n').slice(-1500)
+    const request=text.match(/(?:special request|please note|we also need)[: ]+(.+)/i)
+    if(request)draft.brief.preferences=[draft.brief.preferences,request[1]].filter(Boolean).join('\n').slice(-1500)
   }catch(e){reply={reply:e.message}}
   if(current!==draft)return
   draft.history[draft.history.length-1]=['bot',reply.reply+(reply.sources?.length?'\n'+reply.sources.join('\n'):'')]
@@ -1475,6 +1511,7 @@ async function ask(text){
   render()
 }
 function reset(b={}){
+  minimized=false
   draft={brief:b,choices:[],history:[]}
   save()
   go('plan')
@@ -1485,6 +1522,11 @@ function upload(shared){
 }
 async function click(a,v){
   switch(a){
+    case 'manage':{
+      const [action,address]=v.split(' ')
+      if(!confirm(action+' access for '+address+'?'))return
+      await change('team',{action,address});break
+    }
     case 'enablePush':case 'disablePush':{
       if(!('serviceWorker' in navigator&&'PushManager' in window))return notify('This device does not support web push.')
       const reg=await navigator.serviceWorker.ready
@@ -1576,8 +1618,8 @@ async function click(a,v){
     }
     case 'idea':return ask(v)
     case 'reset':active='';return reset()
-    case 'collapse':rememberForm();openChat=false;if(page==='plan')return go('home');break
-    case 'float':if(page==='plan'&&draft.results){draft.results=null;draft.choices=[];break}openChat=true;break
+    case 'collapse':rememberForm();openChat=false;if(page==='plan')minimized=true;break
+    case 'float':if(page==='plan'){minimized=false;render();$('.plan').classList.add('showMia');$('.composer textarea').focus();return}openChat=true;break
     case 'expand':{
       const back=page==='detail'&&draft.results
       go(back&&draft.previous==='compare'?'compare':'plan')
@@ -1747,6 +1789,10 @@ async function submit(f){
     return notify('Review terms, base price and fees before saving.')
   }
   if(op==='member'&&(+values.settled>+values.cost||trip().people?.length>=+trip().brief.party))throw Error('Check the group size and amount paid.')
+  if(op==='team'||op==='assign'){
+    await change('team',{action:op==='team'?'invite':'assign',address:values.address==='Owner'?'':values.address,trip:active})
+    render();return notify('Access updated')
+  }
   if(op==='ask')return ask(values.text)
   if(op==='password'){
     state=await api('login',{role:'password',...values});active='';modal.close();return go('trips')
@@ -1835,6 +1881,17 @@ async function submit(f){
     return dialog('Request received','<p>Your advisor can now review the trip. Sign in to see proposal updates. No booking or payment has been made.</p>'+btn('Done','close','primary'))
   }else{
     await change(op,values)
+    if(op==='package'){
+      const o=trip().offers.at(-1)
+      if(!estimated(o).length&&(!o.valid||o.valid>=clockDay())){
+        save();render()
+        const f=$('[data-op=quote]')
+        f.elements.total.value=net(o).toFixed(2)
+        f.elements.details.value=[o.origin,o.benefits].filter(x=>x&&!/[$€£]|usd|dollars?|\d{3,}/i.test(x)).join('\n')
+        if(o.valid)f.elements.expires.value=o.valid
+        return notify('Private package saved. Review the draft in Proposals.')
+      }
+    }
     notify('Saved')
   }
   save()
@@ -1921,21 +1978,57 @@ try{
 
 
 let placeTimer
+function showPlaces(x,remote=[]){
+ const box=x.nextElementSibling,q=x.value.trim().toLowerCase()
+ const labels=[...(state.locations||[]).map(v=>v.label),'New York','Newark','Union, NJ 07088','Palm Beach, Aruba','Palm Beach, Florida',...(x.name==='destination'?['Anywhere','Caribbean',...state.library.map(o=>o.destination)]:[])]
+ const matches=q.length<2?[]:[...new Set([...labels.filter(v=>v&&v.toLowerCase().includes(q)),...remote.map(o=>o.label)])].slice(0,6)
+ box.innerHTML=matches.map((v,i)=>`<div id="${box.id}-${i}" role="option" aria-selected="false">${esc(v)}</div>`).join('')
+ x.removeAttribute('aria-activedescendant')
+ x.setAttribute('aria-expanded',String(!!matches.length))
+ box.hidden=!matches.length
+}
+function closePlaces(x){
+ clearTimeout(placeTimer)
+ x.nextElementSibling.hidden=true
+ x.setAttribute('aria-expanded','false')
+ x.removeAttribute('aria-activedescendant')
+}
+function choosePlace(x,item){
+ if(item){x.value=item.textContent;rememberForm()}
+ closePlaces(x)
+}
+document.addEventListener('pointerdown',e=>{
+ const item=e.target.closest('.locationField [role=option]')
+ if(item){e.preventDefault();choosePlace(item.parentNode.previousElementSibling,item)}
+})
+document.addEventListener('focusout',e=>{if(e.target.matches('.locationField input'))closePlaces(e.target)})
+document.addEventListener('keydown',e=>{
+ const x=e.target
+ if(!x.matches('.locationField input'))return
+ const box=x.nextElementSibling
+ if(e.key==='Escape')return closePlaces(x)
+ if(e.key==='Enter'){e.preventDefault();return choosePlace(x,box.hidden?null:box.querySelector('[aria-selected=true]'))}
+ if(!['ArrowDown','ArrowUp'].includes(e.key))return
+ e.preventDefault()
+ if(box.hidden)showPlaces(x)
+ const items=[...box.children],i=items.findIndex(o=>o.ariaSelected==='true')
+ const next=items[i<0?0:(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]
+ if(!next)return
+ items.forEach(o=>o.ariaSelected=String(o===next))
+ x.setAttribute('aria-activedescendant',next.id)
+ next.scrollIntoView({block:'nearest'})
+})
 document.addEventListener('input',e=>{
  const x=e.target
- if(!state.geoEnabled||!x.closest('[data-op=options]')||!x.list)return
+ if(!x.matches('.locationField input'))return
  clearTimeout(placeTimer)
- const q=x.value.trim(),list=x.list
- for(const item of list.querySelectorAll('[data-geo]'))item.remove()
- if(q.length<3||[...list.options].some(o=>o.value.toLowerCase()===q.toLowerCase()))return
+ showPlaces(x)
+ const q=x.value.trim()
+ if(!(state.geoEnabled||state.atlas)||q.length<3||[...x.nextElementSibling.children].some(o=>o.textContent.toLowerCase()===q.toLowerCase()))return
  placeTimer=setTimeout(async()=>{
    try{
      const rows=await api('places',{query:q})
-     if(x.value.trim()!==q||!x.isConnected)return
-     for(const row of rows){
-       const option=document.createElement('option')
-       option.value=row.label;option.dataset.geo='true';list.append(option)
-     }
-   }catch{/* Keep local suggestions available. */}
+     if(x.value.trim()===q&&document.activeElement===x)showPlaces(x,rows)
+   }catch{/* Local matches stay available. */}
  },450)
 })
