@@ -45,6 +45,8 @@ def candidates(entries, brief):
             continue
         item = e.copy()
         if e.get('directory'):
+            if 'adult' in e['tags'] and brief.get('ages','').lower()!='adults only':
+                continue
             if 'couples' in e['tags'] and (brief['party']!='2' or brief.get('ages','').lower()!='adults only'):
                 continue
             if brief.get('purpose')=='Family' and e['title']=='Canaves Oia Suites':

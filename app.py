@@ -4,6 +4,7 @@ import io
 import os
 from providers import enabled
 import flights
+import agency
 from destinations import directory, plans
 from services import contains_price, traveler_text
 import re
@@ -109,7 +110,7 @@ def view(s,w):
             if t['email']==email:
                 item={k:t[k] for k in ('id','name','brief','choices','status','messages','quotes','slot','review','created')}
                 item['booking']={k:traveler_text(v) for k,v in t['booking'].items() if k in ('itinerary','deadline','confirmation')}
-                item['quotes']=[dict(id=q['id'],decision=q['decision'],expires=q['expires'],details=traveler_text(q['details'])) for q in t['quotes']]
+                item['quotes']=[dict(id=q['id'],option=traveler_text(q.get('option','')),decision=q['decision'],expires=q['expires'],details=traveler_text(q['details'])) for q in t['quotes']]
                 item['messages']=[dict(m,text=traveler_text(m['text'])) if m['sender']=='Agent' else m for m in t['messages']]
                 item['documents']=[d for d in t['documents'] if d['shared']]
                 result['trips'].append(item)
@@ -135,12 +136,17 @@ def state(r:Request,response:Response):
         if w is None:
             w=fresh()
             write(run,space(s),w)
-        if w.get('directoryVersion')!=2 and (DEMO or not w['knowledge']):
-            w['knowledge']=directory()+[x for x in w['knowledge'] if not x.get('demo') and not x.get('directory')]
-            w['directoryVersion']=2
+        if w.get('directoryVersion',0)<3 and (DEMO or not w['knowledge'] or w.get('directoryVersion')):
+            seen={x['title'] for x in w['knowledge']}
+            w['knowledge']=[x for x in w['knowledge'] if not x.get('demo')]
+            additions=directory()[27:] if w.get('directoryVersion',0)>=2 else directory()
+            w['knowledge'].extend(x for x in additions if x['title'] not in seen)
+            w['directoryVersion']=3
             write(run,space(s),w)
         result=view(s,w)
         if s.get('agent'):
+            result['health'].update(flights=flights.connected(),flightCalls=read(run,'flight-meter:'+day()[:7]) or 0,
+                                    flightLimit=os.getenv('FLIGHT_MONTHLY_CALLS','0'))
             result['health'].update(limit=LIMIT,daily=read(run,'meter:'+day()) or 0,backup=read(run,'last-backup'))
         return result
 
@@ -208,7 +214,7 @@ def brief_data(data):
     b=data.get('brief')
     check(isinstance(b,dict),'Trip details required',422)
     b={k:str(b.get(k,''))[:1500].strip() for k in
-       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact')}
+       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact','priority')}
     try:
         assert_dates=date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
         valid=assert_dates and 0<int(b['party'])<=200 and b['destination'] and b['origin'] and b['ages']
@@ -367,11 +373,8 @@ def command(r:Request,data:dict):
                     t['draft']=''
                 event='New message'
             elif op=='decision':
-                check(not agent and t['status']=='Quote ready' and t['quotes'][-1]['id']==field('quote'),'Quote no longer current',409)
-                q=t['quotes'][-1]
-                check(q['expires']>=now()[:10],'This proposal has expired',409)
-                check(field('value') in ('Accepted','Declined'))
-                t['status']=q['decision']=field('value')
+                check(not agent)
+                agency.decide(t,field('quote'),field('value'),now()[:10])
                 event='Proposal '+field('value').lower()
             elif op=='review':
                 check(not agent and t['status']=='Completed' and w['settings']['reviews'])
@@ -393,19 +396,31 @@ def command(r:Request,data:dict):
                     task['done']=not task.get('done')
                 elif op=='draft':
                     t['draft']=field('text')
+                elif op=='package':
+                    t['offers'].append(agency.package(data,now()))
+                    t['timeline'].append(dict(time=now(),event='Package comparison saved'))
+                elif op=='trackOffer':
+                    agency.track_offer(t,data.get('index'),now())
                 elif op=='offer':
                     check(amount('credit')<=amount('price')+amount('fees'),'Rewards cannot exceed gross price',422)
                     t['offers'].append(dict(**fields('supplier','terms','benefits','description','origin','departure','loyalty'),
                         price=amount('price'),fees=amount('fees'),transfer=amount('transfer'),credit=amount('credit'),time=now()))
                 elif op=='quote':
                     check(field('expires')>=now()[:10] and amount('total') and field('details'),'Check expiry, details and amount',422)
-                    t['quotes'].append(dict(id=uid(),**fields('details','expires'),total=amount('total'),time=now(),decision='Pending'))
-                    t['status']=event='Quote ready'
+                    agency.publish(t,field('option',200),amount('total'),field('details'),field('expires'),uid(),now())
+                    event='Quote ready'
                 elif op=='booking':
+                    for k in ('deadline','cancel','refund'):
+                        if field(k):
+                            try:
+                                date.fromisoformat(field(k))
+                            except ValueError:
+                                raise HTTPException(422,'Check deadline dates')
+
                     check(field('status') in ('Researching','Booked','Traveling','Completed','Canceled'))
                     check(field('status')!='Booked' or field('confirmation'),'Enter the supplier confirmation',422)
                     t['booking']=dict(payment=valid_link(field('payment')),frequency=max(1,min(168,amount('frequency') or 24)),
-                                      threshold=amount('threshold'),alternative=field('alternative'),**fields('confirmation','itinerary','deadline','cancel','group','balance','watch','notes'),
+                                      threshold=amount('threshold'),alternative=field('alternative'),**fields('confirmation','itinerary','deadline','cancel','refund','group','balance','watch','notes'),
                                       paid=amount('paid'),penalty=amount('penalty'),target=amount('target'))
                     t['status']=event=field('status')
                     t['next_check']=0
@@ -485,7 +500,7 @@ def document(r:Request,trip:str,key:str):
         c.drawString(44,780,read(run,space(s))['settings']['brand']+'  /  Proposal')
         c.setFont('Helvetica',12)
         y=725
-        for item in [t['name'],t['brief']['destination'],t['brief']['start']+' to '+t['brief']['end'],
+        for item in [t['name'],t['brief']['destination'],traveler_text(q.get('option','')),t['brief']['start']+' to '+t['brief']['end'],
                      'Practice itinerary' if DEMO else 'Subject to supplier confirmation',
                      'Current pricing by phone or email only. Review by '+q['expires'],'',traveler_text(q['details'])]:
             for line in simpleSplit(item,'Helvetica',12,495) or ['']:
@@ -572,6 +587,14 @@ def assistant(r:Request,data:dict):
     if data.get('mode')=='message':
         fallback="Hi! I’m following up on your travel plans. Are there any dates, preferences or questions you'd like me to check before I finalize the options?"
         context=[]
+        if data.get('id'):
+            t=find_trip(w,s,str(data['id']))
+            b=t['brief']
+            context=[dict(destination=b['destination'],start=b['start'],end=b['end'],status=t['status'],party=b['party'])]
+            ask_for={'Booked':'Please check the itinerary and let me know if any travel details have changed.',
+                     'Quote ready':'Have you had a chance to review the trip options? I can go over current pricing by phone or email.',
+                     'Accepted':'I will check availability before confirming the reservation. Please let me know if anything has changed.'}
+            fallback='Hi! I’m following up about '+b['destination']+' for '+b['party']+' travelers on '+b['start']+'. '+ask_for.get(t['status'],'Are your dates and departure airport still flexible?')
     elif not os.getenv('PRIVATE_AI')=='yes':
         question=str(data.get('prompt','')).lower()
         if 'payment' in question or 'balance' in question:

@@ -25,6 +25,6 @@ def enabled(prefix):
 def trip_context(brief):
     if not isinstance(brief, dict):
         return {}
-    return {k: str(brief[k])[:80] for k in ('destination','party','origin','start','end','budget','style')
+    return {k: str(brief[k])[:80] for k in ('destination','party','origin','start','end','budget','style','purpose','priority')
             if isinstance(brief.get(k), (int,str)) and brief[k]}
 

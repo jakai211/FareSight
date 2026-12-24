@@ -5,9 +5,13 @@ const db=JSON.parse(localStorage.getItem('sample')||'null')||{
  slots:[2,5,8].map(n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10)+'T15:00'),
  settings:{brand:'FareSight',appointments:true,reviews:true,sharing:true},ledger:[],alerts:[]
 }
-if(db.directoryVersion!==2){
+if((db.directoryVersion||0)<2){
  db.knowledge=[...demoRecords,...db.knowledge.filter(o=>!o.demo&&!o.directory)]
  db.directoryVersion=2
+}
+if(db.directoryVersion===2){
+ db.knowledge.push(...demoRecords.slice(27).filter(o=>!db.knowledge.some(k=>k.title===o.title)))
+ db.directoryVersion=3
 }
 db.templates??=[]
 db.promotions??=[]
@@ -24,7 +28,7 @@ function view(){
    current.trips=current.trips.map(t=>({
     id:t.id,name:t.name,brief:t.brief,slot:t.slot,choices:t.choices,status:t.status,review:t.review,created:t.created,
     messages:t.messages,documents:[],booking:{itinerary:t.booking.itinerary,deadline:t.booking.deadline,confirmation:t.booking.confirmation},
-    quotes:t.quotes.map(({id,decision,details,expires})=>({id,decision,details,expires}))
+    quotes:t.quotes.map(({id,decision,details,expires,option})=>({id,decision,details,expires,option}))
    }))
  }
  return current
@@ -39,6 +43,10 @@ function summary(t){
 async function demo(path,d={}){
  if(path==='login'){db.agent=d.role==='agent';db.client=d.role==='client'}
  if(path==='assistant'){
+   if(d.mode==='message'&&d.id){
+     const x=db.trips.find(t=>t.id===d.id)
+     return {text:'Hi! I’m checking in about '+x.brief.destination+' for '+x.brief.party+' travelers on '+x.brief.start+'. '+(x.status==='Booked'?'Please check your itinerary and let me know if anything has changed.':'Are your dates still flexible? I can review pricing by phone or email.')}
+   }
    if(d.mode==='message')return {text:'Hi! Are there any dates or preferences you’d like to change before I check the latest offers?'}
    const activeTrips=db.trips.filter(running)
    return {text:activeTrips.length+' active trips. '+db.alerts.length+' recent updates.\n'+activeTrips.map(t=>t.name+' · '+t.brief.destination+' · '+t.status+' · '+t.brief.start).join('\n')}
@@ -68,6 +76,7 @@ async function demo(path,d={}){
   return available().filter(x=>{
    const dest=b.destination.toLowerCase().replace(/^the /,'')
    if(!['anywhere','open',x.destination.toLowerCase(),x.area?.toLowerCase()].includes(dest))return false
+   if(x.tags?.includes('adult')&&b.ages.toLowerCase()!=='adults only')return false
    if(x.tags?.includes('couples')&&(+b.party!==2||b.ages.toLowerCase()!=='adults only'))return false
    if(x.title==='Canaves Oia Suites'&&b.ages.toLowerCase()!=='adults only')return false
    return b.style==='Flexible'||b.style.toLowerCase()===x.style.toLowerCase()
@@ -107,11 +116,35 @@ async function demo(path,d={}){
    if(!['Canceled','Completed','Traveling'].includes(t.status)&&(t.status!=='Booked'||t.booking.cancel>clockDay())&&
     ((prev&&prev.total>d.total&&prev.total-d.total>=Number(t.booking.threshold||0))||(+t.booking.target>0&&+d.total<=+t.booking.target)))db.alerts.unshift({trip:t.id,event:'Review price drop',time:now})
    break}
- case 'quote':if(!+d.total||d.expires<clockDay())throw Error('Check total and expiry.');t.quotes.push({...d,id:crypto.randomUUID(),decision:'Pending',time:now});t.status='Quote ready';break
+ case 'package':{
+   const parts=Object.fromEntries(Object.keys(costLabels).map(k=>[k,+d[k]||0]))
+   if(Object.values(parts).some(x=>x<0||!Number.isFinite(x)||x!==Number(x.toFixed(2))))throw Error('Check USD amounts.')
+   if(!d.verified||!d.supplier?.trim()||!d.evidence?.trim()||!d.departure||!d.returnDate||packageSum(parts)<=0||d.departure>=d.returnDate||d.valid&&d.valid<clockDay())throw Error('Check dates, total and verification.')
+   t.offers.push({...d,parts,price:packageSum(parts)+parts.credit-parts.ground-parts.tax,fees:parts.tax,transfer:parts.ground,credit:parts.credit,time:now})
+   break
+ }
+ case 'trackOffer':{
+   const o=t.offers[d.index],basis='Offer '+(d.index+1)+' · '+o.supplier.slice(0,90)
+   if(t.observations.some(x=>x.basis===basis)||net(o)<=0)throw Error('Check the amount or use the existing price history.')
+   t.observations.push({basis,total:net(o),time:now,source:o.supplier,terms:[o.origin,o.departure,o.returnDate,o.description,o.benefits,o.terms].join(' | ')})
+   t.booking.watch||=basis
+   break
+ }
+ case 'quote':{
+   if(!+d.total||d.expires<clockDay()||['Booked','Traveling','Completed','Canceled'].includes(t.status))throw Error('Check total, status and expiry.')
+   for(const q of t.quotes)if(q.decision==='Pending'&&(q.option||'')===(d.option||''))q.decision='Replaced'
+   t.quotes.push({...d,id:crypto.randomUUID(),decision:'Pending',time:now})
+   t.status='Quote ready';break
+ }
  case 'decision':{
-   const q=t.quotes.at(-1)
-   if(!q||d.quote!==q.id||q.expires<clockDay()||t.status!=='Quote ready')throw Error('Proposal no longer current.')
-   t.status=q.decision=d.value;break
+   const q=t.quotes.find(x=>x.id===d.quote)
+   if(!q||q.decision!=='Pending'||q.expires<clockDay()||t.status!=='Quote ready')throw Error('Proposal no longer current.')
+   q.decision=d.value
+   if(d.value==='Accepted'){
+     for(const other of t.quotes)if(other.decision==='Pending')other.decision='Not selected'
+     t.status='Accepted'
+   }else if(!t.quotes.some(x=>x.decision==='Pending'&&x.expires>=clockDay()))t.status='Declined'
+   break
  }
  case 'draft':t.draft=d.text;break
  case 'message':if(db.agent)t.draft='';t.messages.push({sender:db.agent?'Advisor':'Traveler',text:d.text,time:now});break
@@ -123,7 +156,7 @@ async function demo(path,d={}){
  case 'publish':t.published=!t.published;break
  case 'review':t.review=d.review;t.published=false;break
  case 'erase':db.trips=db.trips.filter(x=>x!==t);db.alerts=db.alerts.filter(x=>x.trip!==d.id);break
- case 'restart':t.report=summary(t);t.research='Sample report';break
+ case 'restart':if(t.report)(t.researchHistory??=[]).push(t.report);t.report=summary(t);t.research='Sample report';break
  case 'stop':t.research='Stopped';break
  }
  if(t)t.timeline.push({time:now,event:d.op})
@@ -142,6 +175,8 @@ function previewFlights(b){
      if(airports.includes(arrival)||arrival==='HND')continue
      for(const o of available()){
        if(!o.directory||o.destination!==destination||!['hotel','resort'].includes(o.style))continue
+       if(['HNL','OGG'].includes(arrival)&&o.area!==(arrival==='OGG'?'Maui':'Waikiki'))continue
+       if(o.tags.includes('adult')&&b.ages.toLowerCase()!=='adults only')continue
        if(['JTR','CFU'].includes(arrival)&&o.area!==(arrival==='JTR'?'Santorini':'Corfu'))continue
        if(b.style!=='Flexible'&&b.style.toLowerCase()!==o.style)continue
        if(o.tags.includes('couples')&&(+b.party!==2||b.ages.toLowerCase()!=='adults only'))continue

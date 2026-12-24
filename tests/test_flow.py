@@ -384,3 +384,40 @@ class Workflow(unittest.TestCase):
             self.assertEqual(params['adults'],1)
             self.assertFalse(set(params)&{'email','preferences','budget','ages'})
             self.assertEqual(flights.explore('EWR',b),[['MCO',90,0]])
+
+    def test_independent_proposals(self):
+        self.lead()
+        t=self.role('agent')['trips'][0]
+        key=t['id']
+        a,b=t['choices']
+        def propose(choice):
+            return self.send('quote',id=key,option=choice,total=3781,details='Pool access',expires=BRIEF['start'])['trips'][0]['quotes'][-1]['id']
+        original=propose(a)
+        alternate=propose(b)
+        revision=propose(a)
+        public=self.role('client')['trips'][0]['quotes']
+        self.assertEqual([q['decision'] for q in public],['Replaced','Pending','Pending'])
+        self.assertTrue(all('total' not in q for q in public))
+        self.send('decision',409,id=key,quote=original,value='Accepted')
+        result=self.send('decision',id=key,quote=alternate,value='Accepted')['trips'][0]
+        self.assertEqual(result['status'],'Accepted')
+        self.assertEqual(result['quotes'][-1]['decision'],'Not selected')
+        self.send('decision',409,id=key,quote=revision,value='Accepted')
+
+    def test_package_to_watch(self):
+        self.lead()
+        key=self.role('agent')['trips'][0]['id']
+        d=dict(id=key,supplier='Private vendor',origin='EWR',departure=BRIEF['start'],returnDate=BRIEF['end'],
+               air=999.99,stay=1900,tax=100,ground=80,insurance=120,credit=100,evidence='secret-reference')
+        self.send('package',422,**d)
+        d['verified']=True
+        self.send('package',422,**dict(d,tax='2.001'))
+        self.send('package',422,**dict(d,credit=8000))
+        self.send('package',**d)
+        t=self.send('trackOffer',id=key,index=0)['trips'][0]
+        self.assertEqual(t['observations'][0]['total'],3099.99)
+        self.assertEqual(t['booking']['watch'],t['observations'][0]['basis'])
+        self.send('trackOffer',409,id=key,index=0)
+        client=self.role('client')['trips'][0]
+        for key in ['offers','observations','secret-reference','Private vendor','3099.99']:
+            self.assertNotIn(key,str(client))

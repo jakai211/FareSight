@@ -288,3 +288,20 @@ nav button:focus-visible{outline-offset:-3px}
 @media(max-width:600px){.plan.hasResults{width:94%}.tripGrid{gap:9px}.tripBody{padding:10px}.tripBody h3{font-size:19px}.tripBody small{font-size:12px;margin-bottom:9px}.tripBody .overline{letter-spacing:.8px;font-size:9px}.tripButtons button{padding:7px 6px;font-size:11px}.tripButtons .primary{width:100%}.tripButtons svg{width:15px;height:15px}.tripButtons{gap:2px}.tripButtons .soft{background:none}.tripBody .overline{line-height:1.4}}
 @media(max-width:350px){.tripGrid{grid-template-columns:1fr}}
 @media(max-width:700px){.cover{aspect-ratio:.78}.cover .photo.actual{height:100%;width:auto;position:absolute;left:50%;top:0;transform:translateX(-50%)}.cover:hover .photo.actual{transform:translateX(-50%) scale(1.04)}}
+.comparisonTable{overflow:auto;margin-bottom:16px}
+.comparisonTable table{font-size:14px;border-collapse:collapse;white-space:nowrap}
+.comparisonTable td,.comparisonTable th{border-bottom:1px solid var(--line);padding:9px;text-align:left}
+.comparisonTable th{background:var(--pale)}
+.comparisonTable td:first-child{font-weight:bold}
+[data-report][hidden]{display:none}
+.dashboard nav{overflow-x:auto;flex-wrap:wrap}
+[data-op=package] output{font-weight:600;margin:0}
+.photo.actual.more{background-image:url('/more.webp');background-size:400% 400%}
+.directoryList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:8px;margin-top:12px;max-height:460px;overflow:auto}
+.listing{display:grid;grid-template-columns:84px 1fr;text-align:left;align-items:center;padding:8px;gap:12px;font-weight:400;border-radius:14px;background:var(--bg)}
+.listing .photo{width:100%;margin:0;border-radius:10px}
+.listing small{display:block;color:var(--sub);margin-top:3px}
+.listing[hidden]{display:none}
+.listing:hover{background:var(--pale)}
+.browseLibrary summary{font:normal 24px var(--font)}
+.browseLibrary details[open] summary{margin-bottom:18px}

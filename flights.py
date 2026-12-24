@@ -8,6 +8,8 @@ from store import DEMO, database, read, write
 
 ARRIVALS={'MCO':'Orlando','MYR':'Myrtle Beach','MIA':'Miami','SJU':'Puerto Rico','NAS':'Bahamas',
           'CUN':'Mexico','MBJ':'Jamaica','HNL':'Hawaii','NRT':'Japan','HND':'Japan','JTR':'Greece','CFU':'Greece'}
+ARRIVALS.update(PUJ='Dominican Republic',PLS='Turks and Caicos',AUA='Aruba',LIR='Costa Rica',
+                LAS='Las Vegas',CDG='France',LHR='United Kingdom',BCN='Spain',FCO='Italy',OGG='Hawaii')
 AREAS={'Newark':['EWR','JFK','LGA'],'New York':['JFK','EWR','LGA'],'Philadelphia':['PHL','EWR'],
        'Boston':['BOS','PVD'],'Miami':['MIA','FLL'],'Chicago':['ORD','MDW'],'Los Angeles':['LAX','BUR'],
        'Washington':['DCA','IAD','BWI'],'San Francisco':['SFO','OAK','SJC'],'Dallas':['DFW','DAL'],
@@ -95,11 +97,15 @@ def choices(b,library,disabled):
             for o in library:
                 if not o.get('directory') or o['destination']!=dest:
                     continue
+                if arrival in ('HNL','OGG') and o['area']!=('Maui' if arrival=='OGG' else 'Waikiki'):
+                    continue
                 if arrival in ('JTR','CFU') and o['area']!=('Santorini' if arrival=='JTR' else 'Corfu'):
                     continue
                 if o['style'] not in ('resort','hotel') or b['style'].lower() not in ('','flexible',o['style']):
                     continue
                 adults=b['ages'].lower()=='adults only'
+                if 'adult' in o['tags'] and not adults:
+                    continue
                 if ('couples' in o['tags'] and (not adults or b['party']!='2')) or (arrival=='JTR' and not adults):
                     continue
                 parts=breakdown(o,b,air)

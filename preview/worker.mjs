@@ -1,6 +1,6 @@
 // The generated bundle appends static files and fixed provider endpoints.
 const json=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}})
-const keys=['origin','destination','party','budget','start','end','style']
+const keys=['origin','destination','party','budget','start','end','style','purpose','priority']
 function fields(obj){
   const out={}
   for(const k of keys){

@@ -48,6 +48,8 @@ def process():
         w=read(run,key)
         for item in w['trips']:
             if item.get('job')==job:
+                if item.get('report'):
+                    item.setdefault('researchHistory',[]).append(item['report'])
                 item.update(report=report,research='Ready')
                 write(run,key,w)
 
@@ -88,11 +90,16 @@ def schedule():
                     continue
                 if t['status']=='Canceled':
                     continue
+                if t['status']=='New inquiry' and t['created'][:10]<str(today):
+                    alert(run,w,t,'Follow up on new inquiry')
+                for q in t['quotes']:
+                    if q['decision']=='Pending' and str(today)<=q['expires']<=str(today+timedelta(days=2)):
+                        alert(run,w,t,'Proposal review due '+q['expires'])
                 if t['status']=='Booked':
                     for days in (7,1):
                         if str(today+timedelta(days=days))==t['brief']['start']:
                             alert(run,w,t,'Departure in '+str(days)+' day(s)',True)
-                for label,deadline in [('Payment',b.get('deadline')),('Cancellation',b.get('cancel'))]+[(task['title'],task['date']) for task in t['tasks'] if not task.get('done')]:
+                for label,deadline in [('Payment',b.get('deadline')),('Cancellation',b.get('cancel')),('Refund',b.get('refund'))]+[(task['title'],task['date']) for task in t['tasks'] if not task.get('done')]:
                     if deadline and str(today)<=deadline<=str(today+timedelta(days=3)):
                         alert(run,w,t,label+' due '+deadline)
                 if t['status']=='Traveling' or (b.get('cancel') and b['cancel']<=str(today)):

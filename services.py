@@ -125,7 +125,7 @@ def overview(w):
     today=str(date.today())
     deadlines=[]
     for t in active:
-        for k in ('cancel','deadline'):
+        for k in ('cancel','deadline','refund'):
             due=t['booking'].get(k)
             if due and due>=today:
                 deadlines.append((due,k,t['id']))

@@ -30,9 +30,25 @@ ROWS = [
  ('Switzerland','Grindelwald','Grindelwald-First','Adventure','mountains adventure','Mountain excursions including First Flyer. Check seasonal schedules and weather. Lodging is separate.','www.jungfrau.ch/en-gb/grindelwaldfirst/pure-adventure/',0),
  ('Japan','Tokyo','Imperial Hotel Tokyo','Hotel','city luxury','Hibiya base near Ginza and Marunouchi. Add Kyoto as a separate leg.','www.imperialhotel.co.jp/en/tokyo/access',430),
  ('Hawaii','Waikiki','Hilton Hawaiian Village','Resort','family beach water','Waikiki beachfront resort with multiple pools and water slides.','www.hilton.com/en/hotels/hnlhvhh-hilton-hawaiian-village-waikiki-beach-resort/things-to-do/pools/',380),
- ('Orlando','Walt Disney World',"Disney’s Polynesian Village Resort",'Resort','family parks','Resort monorail access. Theme park admission needs a separate quote.','disneyworld.disney.go.com/en-gb/faq/transportation/monorail-route/',680)
+ ('Orlando','Walt Disney World',"Disney’s Polynesian Village Resort",'Resort','family parks','Resort monorail access. Theme park admission needs a separate quote.','disneyworld.disney.go.com/en-gb/faq/transportation/monorail-route/',680),
+ ('Dominican Republic','Punta Cana','Hyatt Ziva Cap Cana','Resort','family inclusive water beach','Family all-inclusive with a water park in Cap Cana. Check age and height rules.','www.hyatt.com/ziva/en-US/pujif-hyatt-ziva-cap-cana',510),
+ ('Dominican Republic','Punta Cana','Hyatt Zilara Cap Cana','Resort','romance adult inclusive beach spa','Adults-only beachfront retreat in Cap Cana. Check guest age requirements.','www.hyatt.com/zilara/en-US/pujia-hyatt-zilara-cap-cana',570),
+ ('Aruba','Palm Beach','Hilton Aruba Caribbean Resort','Resort','family beach spa','Palm Beach base with pools and resort activities.','www.hilton.com/en/hotels/auahhhh-hilton-aruba-caribbean-resort-and-casino/things-to-do/',390),
+ ('Aruba','Palm Beach','Aruba Marriott Resort & Stellaris Casino','Resort','romance beach nightlife','Palm Beach resort with an adults-only pool area.','www.marriott.com/en-us/hotels/auaar-Aruba-Marriott-resort-and-stellaris-casino/overview/',450),
+ ('Turks and Caicos','Providenciales','Beaches Turks & Caicos','Resort','family beach water inclusive','Family resort with a water park on Providenciales. Check room category and water park operating dates.','www.beaches.com/resorts/turks-caicos/activities/waterpark/',870),
+ ('Jamaica','Negril','Beaches Negril','Resort','family beach water inclusive','All-inclusive stay with a water park in Negril. Allow time for the transfer from Montego Bay.','www.beaches.com/resorts/negril/activities/waterpark/',690),
+ ('Italy','Rome','Rome Cavalieri, A Waldorf Astoria Hotel','Hotel','romance city luxury spa','Hilltop hotel with a spa. Check travel times to the historic center.','www.hilton.com/en/hotels/romhiwa-rome-cavalieri/',475),
+ ('Costa Rica','Guanacaste','The Westin Reserva Conchal','Resort','family inclusive beach spa','All-inclusive resort with golf and a spa near Playa Conchal. Confirm which activities are included.','www.marriott.com/en-us/hotels/lirwi-the-westin-reserva-conchal-an-all-inclusive-golf-resort-and-spa/overview/',545),
+ ('United Kingdom','London','Hilton London Bankside','Hotel','city family','South Bank base near Tate Modern with access to riverside walks.','www.hilton.com/en/hotels/lonsbhi-hilton-london-bankside/',325),
+ ('France','Paris','Hilton Paris Opera','Hotel','city romance','Near Saint-Lazare station and the department stores of Boulevard Haussmann.','www.hilton.com/en/hotels/parophi-hilton-paris-opera/hotel-location/',370),
+ ('Las Vegas','Las Vegas Strip','Las Vegas Hilton at Resorts World','Hotel','city nightlife','Hotel on the Strip with access to the Resorts World complex. Verify resort fees.','www.hilton.com/en/hotels/rslvhvh-resorts-world-las-vegas/',195),
+ ('Spain','Barcelona','Hilton Diagonal Mar Barcelona','Hotel','city beach family','Base near the Barcelona waterfront. Check seasonal pool access.','www.hilton.com/en/hotels/bcndmhi-hilton-diagonal-mar-barcelona/',250),
+ ('Bermuda','Royal Naval Dockyard','Norwegian Cruise Line · Bermuda','Cruise','family beach','Look for itineraries that include Royal Naval Dockyard. Check sailing dates, departure port and time ashore.','www.ncl.com/cruise-destinations/bermuda-cruises/ports',0),
+ ('Hawaii','Maui','The Westin Ka’anapali Ocean Resort Villas','Resort','family beach','Oceanfront villas on Maui. Confirm kitchen facilities and bedroom configuration.','www.marriott.com/en-us/hotels/oggws-the-westin-kaanapali-ocean-resort-villas/overview/',550),
 ]
 AIR={"Miami":235,"Myrtle Beach":175,"Puerto Rico":295}
+AIR.update({'Turks and Caicos':475,'Dominican Republic':395,'Costa Rica':465,'United Kingdom':690,
+            'Las Vegas':290,'Bermuda':385,'Aruba':505,'France':735,'Spain':710,'Italy':765})
 AIR.update(Bahamas=380,Jamaica=430,Mexico=450,Greece=910,Switzerland=790,Japan=1150,Hawaii=820,Orlando=260)
 
 
