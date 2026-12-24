@@ -73,7 +73,7 @@ def directory():
 
 def breakdown(item,b,air=None):
     """Example only for US Northeast departures. Never use as a quoted rate."""
-    if not item.get('nightly') or b.get('extras') or (air is None and b.get('origin','').lower().strip() not in (
+    if not b.get('start') or not item.get('nightly') or b.get('extras') or (air is None and b.get('origin','').lower().strip() not in (
             'ewr','newark','jfk','new york','nyc','lga','philadelphia','phl','boston','bos')):
         return {}
     n=(date.fromisoformat(b['end'])-date.fromisoformat(b['start'])).days

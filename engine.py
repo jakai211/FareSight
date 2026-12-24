@@ -39,10 +39,16 @@ def candidates(entries, brief):
     for e in entries:
         if not e.get('public'):
             continue
-        if dest not in ('anywhere','open',e['destination'].lower(),e.get('area','').lower()):
+        if not (dest=='caribbean' and e['destination'] in ('Bahamas','Jamaica','Aruba','Dominican Republic','Puerto Rico','Turks and Caicos')) and dest not in ('anywhere','open',e['destination'].lower(),e.get('area','').lower()):
             continue
         if focus and focus not in ('flexible','any') and focus != e['style'].lower():
             continue
+        tags=e.get('tags',[])
+        required=brief.get('required','')
+        if 'Adults only' in required and not ('adult' in tags or 'couples' in tags):continue
+        if 'All inclusive' in required and 'inclusive' not in tags:continue
+        if 'Family friendly' in required and 'family' not in tags:continue
+        if 'Beachfront' in required and not re.search('beachfront|oceanfront beach',e.get('notes',''),re.I):continue
         item = e.copy()
         if e.get('directory'):
             if 'adult' in e['tags'] and brief.get('ages','').lower()!='adults only':
@@ -57,6 +63,7 @@ def candidates(entries, brief):
             parts=breakdown(e,brief) if DEMO else {}
             if parts:
                 item.update(total=sum(parts.values()),illustration=True)
+        elif e.get('demo') and not brief.get('start'):continue
         elif e.get('demo'):
             item['total'] = round(e['total'] * int(brief['party'])/4 *
                                   ((date.fromisoformat(brief['end'])-date.fromisoformat(brief['start'])).days+3)/10)

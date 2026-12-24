@@ -1,3 +1,4 @@
+import geography as geo
 """Private, on-demand route and stay checks. No raw provider payloads in the store."""
 from datetime import datetime, timezone, date, timedelta
 import hashlib
@@ -25,6 +26,8 @@ def defaults(t, library):
     arrival={'Maui':'OGG','Corfu':'CFU','Tokyo':'HND,NRT','Grindelwald':'ZRH','Andermatt':'ZRH',
              'Royal Naval Dockyard':'BDA','Nassau':'NAS','San Juan':'SJU','Cancún':'CUN',
              'Paris':'CDG,ORY','London':'LHR,LGW','Rome':'FCO'}.get(area)
+    center=geo.resolve(area)
+    if center:arrival=','.join(center['codes'])
     arrival=arrival or next((a for a,d in ARRIVALS.items() if d.casefold()==region.casefold()),'')
     return dict(origin=','.join(airports(b['origin'])),arrival=arrival,area=area)
 
@@ -48,13 +51,16 @@ def flight_rows(body,params):
                 if (start['id'] not in params['departure_id'].split(',') or end['id'] not in params['arrival_id'].split(',')
                         or not start['time'].startswith(params['outbound_date']) or not price(item['price'])):
                     continue
+                if end['time'][:10]<params['outbound_date'] or end['time'][:10]>=params['return_date']:
+                    continue
+                if item.get('currency','USD')!='USD':continue
                 rows.append(dict(total=item['price'],minutes=item.get('total_duration') if price(item.get('total_duration')) else None,origin=start['id'],arrival=end['id'],
                     depart=text(start['time']),land=text(end['time']),stops=len(legs)-1,
                     title=' / '.join(text(l.get('flight_number') or l.get('airline')) for l in legs)[:140]))
             except (IndexError,TypeError,KeyError,AttributeError):
                 continue
     # Retain convenient options even when the cheapest fares all have long connections.
-    ordered=sorted(rows,key=lambda x:x['total'])
+    ordered=sorted({(r['origin'],r['title'],r['depart'],r['land'],r['total']):r for r in rows}.values(),key=lambda x:x['total'])
     picks=ordered[:8]
     for row in sorted(ordered,key=lambda r:(r['stops'],r['minutes'] or 9999,r['total'])):
         if row not in picks and len(picks)<12:
@@ -79,11 +85,12 @@ def insights(body):
     return out
 
 
-def hotel_rows(body):
+def hotel_rows(body,center):
     rows=[]
     for item in body.get('properties') or []:
         if not isinstance(item,dict) or not text(item.get('name')):
             continue
+        if item.get('currency','USD')!='USD' or not geo.compatible(center,item.get('gps_coordinates')): continue
         rates=item.get('total_rate')
         if not isinstance(rates,dict):
             continue
@@ -92,16 +99,16 @@ def hotel_rows(body):
         if price(total):
             rows.append(dict(title=text(item['name']),total=total,taxes=inclusive,
                         rating=item.get('overall_rating') if price(item.get('overall_rating')) else None))
-    return sorted(rows,key=lambda x:x['total'])[:12]
+    return sorted({(r['title'],r['total'],r['taxes']):r for r in rows}.values(),key=lambda x:x['total'])[:12]
 
 
-def fetch(params):
+def fetch(params,center=None,fresh=False):
     digest=hashlib.sha256(json.dumps(params,sort_keys=True).encode()).hexdigest()
-    key='air:market:'+digest
+    key='air:market:v3:'+digest
     with locks[int(digest[:2],16)%len(locks)]:
         with database() as run:
             old=read(run,key)
-            if old and old['until']>time.time():
+            if not fresh and old and old['until']>time.time():
                 return dict(old['result'],cached=True)
             if not reserve(run):
                 return dict(error='Shared hourly or monthly search limit reached.')
@@ -112,8 +119,9 @@ def fetch(params):
             body=response.json()
             if not isinstance(body,dict) or body.get('error'):
                 return dict(error='Provider rejected this search. Check dates, airports, account and quota.')
+            if body.get('currency','USD')!='USD' or body.get('search_parameters',{}).get('currency','USD')!='USD':return dict(error='Unexpected currency')
             air=params['engine']=='google_flights'
-            result=dict(rows=flight_rows(body,params) if air else hotel_rows(body),checked=now(),
+            result=dict(rows=flight_rows(body,params) if air else hotel_rows(body,center),checked=now(),
                         insights=insights(body) if air else {},cached=False)
         except httpx.HTTPStatusError as err:
             code=err.response.status_code
@@ -125,7 +133,7 @@ def fetch(params):
         return result
 
 
-def search(b,data,disabled):
+def search(b,data,disabled,fresh=False):
     if not connected():
         raise HTTPException(409,'Configure SerpApi and a search cap on the server first.')
     mode=data.get('scope')
@@ -158,6 +166,13 @@ def search(b,data,disabled):
             raise ValueError()
     except (ValueError,OverflowError,TypeError):
         raise HTTPException(422,'Check dates, party (1–9) and child ages (for example 7, 12 or Adults only).')
+    center=geo.resolve(area)
+    if end<=start or b.get('rooms','1') not in ('1','',1) or b.get('group')=='yes':
+        raise HTTPException(422,'Check dates or request an advisor occupancy review.')
+    if air and not set((origin+','+arrival).split(','))<=geo.KNOWN:
+        raise HTTPException(422,'Unsupported airport. Confirm with the advisor.')
+    if stay and (not center or (air and not set(arrival.split(','))<=set(center['codes']))):
+        raise HTTPException(422,'Hotel area and arrival airports must match a supported region.')
     if air and any(a<2 for a in ages):
         raise HTTPException(422,'Confirm infant seating with the airline. Use Hotels for a stay-only search.')
     result=dict(origin=origin if air else '',arrival=arrival if air else '',area=area if stay else '',
@@ -165,13 +180,14 @@ def search(b,data,disabled):
     if air:
         kids=sum(a<12 for a in ages)
         result['air']=fetch(dict(engine='google_flights',type=1,departure_id=origin,arrival_id=arrival,
-                        outbound_date=str(start),return_date=str(end),adults=party-kids,children=kids))
+                        outbound_date=str(start),return_date=str(end),adults=party-kids,children=kids),fresh=fresh)
     if stay:
-        params=dict(engine='google_hotels',q=area,check_in_date=str(start),check_out_date=str(end),
+        params=dict(engine='google_hotels',q=area+', '+('Aruba' if center['country']=='AW' else center['country']),check_in_date=str(start),check_out_date=str(end),
                     adults=party-len(ages),children=len(ages))
         if ages:
             params['children_ages']=','.join(str(max(a,1)) for a in ages)
-        result['stay']=fetch(params)
+        result['stay']=fetch(params,center,fresh)
+        result['geo']=center
     return result
 
 def match(row,kind):
@@ -199,7 +215,7 @@ def watch(t,data):
                 if i<0:
                     raise ValueError()
                 row=s[kind]['rows'][i]
-                if not row['title']:
+                if not row['title'] or (kind=='air' and 'stay' in s and row['land'][:10]!=s['start']):
                     raise ValueError()
                 chosen[kind]=match(row,kind)
                 total+=row['total']
@@ -251,7 +267,7 @@ def check_one(notify):
     total=0
     status='Updated'
     try:
-        result=search(trip['brief'],w['criteria'],workspace['settings'].get('disabled',[]))
+        result=search(trip['brief'],w['criteria'],workspace['settings'].get('disabled',[]),fresh=True)
         for kind,expected in w['match'].items():
             part=result[kind]
             if part.get('error'):
@@ -279,3 +295,30 @@ def check_one(notify):
             if delta>0 and delta>=w['drop']:
                 notify(run,workspace,current,'Review indicative price drop · '+w['basis']+' · '+live['checked'])
         write(run,key,workspace)
+
+
+def estimates(b,offers,disabled):
+    """Return only tax-inclusive combined public search amounts, never agency feed prices."""
+    picks=[o for o in offers if o.get('directory') and o['style'] in ('hotel','resort')]
+    if not connected() or not picks or b['destination'].lower() in ('open','anywhere') or b.get('extras') or b.get('dateMode')=='Undecided':
+        return {}
+    criteria=defaults(dict(brief=b,choices=[picks[0]['title']]),picks)
+    try:
+        s=search(b,dict(criteria,scope='Flights + hotels'),disabled,fresh=True)
+    except HTTPException:
+        return {}
+    flights=[r for r in s['air'].get('rows',[]) if r['land'][:10]==s['start'] and
+             ('Nonstop' not in b.get('required','') or not r['stops'])]
+    if not flights:return {}
+    from research_plan import normalized
+    estimates={}
+    for item in picks:
+        matches=[h for h in s['stay'].get('rows',[]) if h['taxes'] and normalized(h['title'])==normalized(item['title'])]
+        if not matches:continue
+        amount=round(min(h['total'] for h in matches)+min(f['total'] for f in flights),2)
+        over=bool(b.get('budget') and amount>float(b['budget']))
+        if over and (b.get('strict')=='Strict' or amount>float(b['budget'])+float(b.get('margin') or 500) or not b.get('required')):
+            estimates[item['title']]=None
+        else:
+            estimates[item['title']]=dict(amount=amount,above=over,checked=s['stay']['checked'])
+    return estimates

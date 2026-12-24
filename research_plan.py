@@ -41,7 +41,9 @@ def suggest(result,t):
         r=air[k]
         over=bool(budget and r['total']+stay['total']+(allowance or 0)>budget)
         return over,score(r,prefs),r['total']
-    i=min(range(len(air)),key=value)
+    valid=[k for k,r in enumerate(air) if r['land'][:10]==result['start'] and ('Nonstop' not in b.get('required','') or not r['stops'])]
+    if not valid:return None
+    i=min(valid,key=value)
     f=air[i]
     base=round(f['total']+stay['total'],2)
     diff=round(f['total']-min(a['total'] for a in air),2)
@@ -67,7 +69,7 @@ def run_plan(t,w,current):
              and x['style'].title() not in disabled]
     for o in choices:
         result['matches'].append(dict(title=o['title'],reason=o['notes']))
-    if not connected() or not settings.get('autoRates',DEMO):
+    if b.get('dateMode')=='Undecided' or not connected() or not settings.get('autoRates',DEMO):
         result['note']='Automatic rate checks are off. Use Live flights & hotels for manual research.'
     elif not choices or choices[0]['style'] not in ('resort','hotel') or {'Flights','Hotel'}&set(disabled):
         result['note']='Select a hotel and arrival airport manually for this request.'

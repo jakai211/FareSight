@@ -204,7 +204,7 @@ function sampleBrief(){
 function compare(){
  const picked=draft.results.filter(o=>draft.choices.includes(o.title))
  return `<section class="wrap dashboard">${btn('← Trip options','expand','soft')}<h1>Compare vacations</h1>
- <div class="compare">${picked.map(o=>`<article class="panel">${art(o.destination,o.style,o.title)}<h2>${esc(o.title)}</h2><b>${esc(o.why||o.area)}</b><p>${esc(o.destination)} · ${esc(o.style)}</p>${story(o)}${btn('Details','detail','soft',draft.results.indexOf(o))}</article>`).join('')}</div>
+ <div class="compare">${picked.map(o=>`<article class="panel">${art(o.destination,o.style,o.title)}<h2>${esc(o.title)}</h2>${estimate(o)}<b>${esc(o.why||o.area)}</b><p>${esc(o.destination)} · ${esc(o.style)}</p>${story(o)}${btn('Details','detail','soft',draft.results.indexOf(o))}</article>`).join('')}</div>
  ${picked.length?btn('Request quotes ('+picked.length+')','request','primary'):''}</section>`
 }
 const purposes=['Open','Romance','Family','Adventure','Relaxation','City break']
@@ -225,7 +225,7 @@ function ranked(items,b){
  const goal=b.purpose||'Open',q=b.preferences?.toLowerCase()||''
  return items.filter(x=>fitsParty(x,b)).map(x=>{
    const tags=x.tags||[], reasons=[]
-   let points=0
+   let points=x.estimate?(x.estimate.above?-500:500):0
    if(matchPriority(x,b))points+=40
    if(/water ?park|slides|lazy river/.test(q)&&tags.includes('water'))points+=45
    if(/all.inclusive/.test(q)&&tags.includes('inclusive'))points+=45
@@ -436,19 +436,97 @@ function conversation(){
    <div class="history" aria-live="polite">${draft.history.length?draft.history.map(([who,msg])=>`<p class="${who}">${esc(msg)}</p>`).join(''):'<p>Where would you like to go? Tell me about your dates, travelers and must-haves.</p>'}</div>
    <small data-countdown role="status"></small><small>${state.ai?'AI enabled · Use fictional details only':'Guided planning · AI disconnected'}</small>${state.canConnect?btn(state.ai?'Manage AI':'Connect AI','connectAI','soft'):''}${composer()}`
 }
+const musts=['Adults only','Family friendly','Beachfront','All inclusive','Nonstop']
+function partyState(b){
+ const ages=b.ages?.match(/\d+/g)||[]
+ const count=Math.max(ages.length,+b.kids||0)
+ return {kids:count,adults:Math.max(1,(+b.party||2)-count),rooms:+b.rooms||1,ages}
+}
+function travelers(b){
+ const {adults,kids,rooms,ages}=partyState(b),group=b.group==='yes'||adults+kids>9
+ const step=(key,label,n,min,max)=>`<div class="counter"><b>${label}</b><button type="button" aria-label="Remove ${label}" data-step="${key}" value="-1" ${n<=min?'disabled':''}>−</button><output aria-live="polite">${n}</output><button type="button" aria-label="Add ${label}" data-step="${key}" value="1" ${n>=max?'disabled':''}>+</button></div>`
+ const limit=group?200:9
+ return `<input type="hidden" name="party" value="${adults+kids}"><input type="hidden" name="kids" value="${kids}"><input type="hidden" name="rooms" value="${rooms}"><input type="hidden" name="ages" value="${kids?ages.join(', '):'Adults only'}">
+ ${step('adults','Adults',adults,Math.max(1,rooms),limit-kids)}
+ ${step('kids','Children',kids,0,limit-adults)}
+ <div class="ageGrid">${Array.from({length:kids},(_,i)=>`<label>Child ${i+1} age<select required data-age="${i}"><option value="">Age</option>${Array.from({length:18},(_,n)=>`<option value="${n}" ${String(n)===ages[i]?'selected':''}>${n===0?'Under 1':n}</option>`).join('')}</select></label>`).join('')}</div>
+ ${b.style==='Cruise'?'':step('rooms','Rooms',rooms,1,adults)}
+ <label class="check"><input type="checkbox" data-group ${group?'checked':''} ${adults+kids>9?'disabled':''}> Group inquiry · up to 200 guests</label>
+ ${group||rooms>1||ages.some(x=>+x<2)?'<small>Your advisor will confirm occupancy, age policies and seating before pricing.</small>':''}`
+}
 function details(){
-  const b=draft.brief
-  const provisional=b.flexibility?.includes('provisional')
-  return panel('Your trip details',form('options',
-    field('destination','Destination or “Anywhere”','text',b.destination,true)+field('origin','Departing from','text',b.origin,true)+
-    (provisional?'<p class="wide notice">Suggested dates only. Your advisor can check the rest of the month.</p>':'')+
-    field('start','Departure','date',b.start,true)+field('end','Return','date',b.end,true)+field('party','Travelers','number',b.party,true)+
-    field('ages','Child ages or “Adults only”','text',b.ages,true)+select('purpose','Vacation purpose',purposes,b.purpose)+select('style','Trip type',styles.filter(enabled),styles.find(x=>x.toLowerCase()===b.style?.toLowerCase()))+
-    select('priority','Most important to you',priorityOptions,b.priority)+field('budget','Budget in USD (optional)','number',b.budget)+area('preferences','Must-haves and preferences',b.preferences)+
-    field('loyalty','Reward programs (no IDs)','text',b.loyalty)+
-    field('flexibility','Date flexibility (type “Flexible dates” to compare ±1 day)','text',b.flexibility)+
+ const b=draft.brief,ready=['destination','origin','start','end','party','ages'].every(k=>b[k])&&!b.flexibility?.includes('provisional')
+ const mode=b.dateMode||(b.flexibility?'Flexible dates':'Exact dates')
+ const list=(id,values)=>`<datalist id="${id}">${[...new Set(values.filter(Boolean))].map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist>`
+ const detailsBlock=(title,body,open)=>`<details class="wide tripFold" ${open?'open':''}><summary>${esc(title)}</summary><div class="fields">${body}</div></details>`
+ const place=(k,label,id)=>field(k,label,'text',b[k],true).replace('<input',`<input list="${id}" autocomplete="off"`)
+ const route=place('origin','Flying from','origins')+place('destination','Where to?','places')+
+ list('origins',['Newark','New York','Chicago','Boston','Miami','Philadelphia','Orlando','Dallas','Atlanta','Houston','Washington','Seattle','Los Angeles','Denver','San Francisco','JFK','EWR','LGA','PHL','BOS','MIA','LAX','SFO','ORD','ATL'])+
+ list('places',['Anywhere','Caribbean','Palm Beach, Aruba','Palm Beach, Florida',...state.library.flatMap(o=>[o.destination,o.area]).filter(v=>v!=='Palm Beach')])+
+ select('dateMode','Timing',['Exact dates','Flexible dates','Flexible departure','Flexible return','Choose a month','Undecided'],mode)+
+ `<div class="wide fields" data-exact ${['Choose a month','Undecided'].includes(mode)?'hidden':''}>${field('start','Departure','date',b.start,true)+field('end','Return','date',b.end,true)}</div>
+ <div data-month ${mode==='Choose a month'?'':'hidden'}>${field('month','Travel month','month',b.month||b.start?.slice(0,7))}</div>
+ <div data-duration ${mode==='Exact dates'?'hidden':''}>${select('duration','Preferred nights',Array.from({length:30},(_,i)=>String(i+1)),b.duration||'7')}</div>`+
+ (b.flexibility?.includes('provisional')?'<small>Suggested dates · please check</small>':'')
+ const party=partyState(b)
+ const prefs=select('style','Trip type',styles.filter(enabled),styles.find(x=>x.toLowerCase()===b.style?.toLowerCase()))+select('purpose','Occasion',purposes,b.purpose)+select('priority','Top priority',priorityOptions,b.priority)+
+ `<div class="wide">Must-haves<div class="chips">${musts.map(v=>`<label class="check"><input data-must type="checkbox" value="${v}" ${b.required?.includes(v)?'checked':''}>${v}</label>`).join('')}</div></div>`+
+ field('budget','Party budget · USD (optional)','number',b.budget)+select('strict','Budget limit',['Flexible','Strict'],b.strict)+field('margin','Extra flexibility · USD','number',b.margin||'500')
+ return panel(ready?'Ready for takeoff?':'Let’s plan your getaway',form('options',
+ detailsBlock((b.origin||'From')+' → '+(b.destination||'Where to?')+' · '+(b.start?b.start+' – '+(b.end||'?'):'Choose dates'),route,!ready)+
+ detailsBlock(party.adults+' adults · '+party.kids+' children · '+party.rooms+' rooms','<div class="wide" data-party>'+travelers(b)+'</div>',!ready)+
+ detailsBlock('Trip style & budget'+(b.budget?' · '+cash(+b.budget):''),prefs,!ready)+
+ detailsBlock('Advanced preferences',area('preferences','Special requests',b.preferences)+field('loyalty','Rewards · no IDs','text',b.loyalty)+field('link','Inspiration','url',b.link)+field('extras','Add-ons','text',b.extras),false),'Find options '+icon('arrow')))
+}
+function syncPlanner(f){
+ const el=f.elements,mode=el.dateMode.value
+ for(const [key,show] of Object.entries({exact:!['Undecided','Choose a month'].includes(mode),month:mode==='Choose a month',duration:mode!=='Exact dates'})){
+  const box=f.querySelector('[data-'+key+']')
+  box.hidden=!show
+  box.querySelectorAll('input,select').forEach(x=>{x.disabled=!show;x.required=show})
+ }
+ el.start.min=clockDay()
+ el.end.min=el.start.value?shifted(el.start.value,1):clockDay()
+ el.margin.closest('label').hidden=el.strict.value==='Strict'
+ el.margin.disabled=el.strict.value==='Strict'
+ for(const x of f.querySelectorAll('[data-must]')){
+   x.disabled=x.value==='Adults only'&&+el.kids.value>0
+   if(x.disabled)x.checked=false
+ }
+ draft.brief.required=[...f.querySelectorAll('[data-must]:checked')].map(x=>x.value).join(', ')
+ draft.brief.flexibility=mode==='Exact dates'?'':mode
+}
+document.addEventListener('invalid',e=>{
+ const fold=e.target.closest?.('.tripFold')
+ if(fold)fold.open=true
+},true)
+document.addEventListener('click',e=>{
+ const x=e.target.closest('[data-step],[data-group]')
+ if(!x)return
+ const f=x.form,b=draft.brief
+ rememberForm()
+ const p=partyState(b)
+ if(x.dataset.step)p[x.dataset.step]+=+x.value
+ else b.group=x.checked?'yes':''
+ Object.assign(b,{party:String(p.adults+p.kids),kids:String(p.kids),rooms:String(p.rooms),ages:p.kids?p.ages.slice(0,p.kids).join(', '):'Adults only'})
+ f.querySelector('[data-party]').innerHTML=travelers(b)
+ syncPlanner(f);rememberForm()
+ if(x.dataset.step)f.querySelector('[data-step="'+x.dataset.step+'"][value="'+x.value+'"]')?.focus()
+})
+function normalizeDates(b){
+ if(b.dateMode==='Undecided')b.start=b.end=''
+ if(b.dateMode==='Choose a month'){
+  b.start=[clockDay(),b.month+'-01'].sort().pop()
+  if(!b.start.startsWith(b.month))throw Error('Choose a current or future month.')
+  b.end=shifted(b.start,+b.duration)
+  b.flexibility='Any week · provisional'
+ }
+ if(b.destination.toLowerCase()==='palm beach')throw Error('Palm Beach, Aruba or Palm Beach, Florida? Select a location.')
+}
 
-    field('link','Inspiration link (optional)','url',b.link)+field('extras','Add-ons to quote', 'text',b.extras),'Find options '+icon('arrow')))
+function estimate(o){
+ const r=o.estimate
+ return r?`<p class="notice"><b>${cash(r.amount)} estimated for everyone${r.above?' · Above budget':''}</b><br>Round-trip flights and stay including reported hotel taxes. Meals, transfers, bags and extras excluded. Checked ${date(r.checked)}. Your advisor confirms price and availability.</p>`:'<small>Price needs advisor review</small>'
 }
 function options(){
   return `<div class="row"><h2>Trip options</h2>${btn('Edit details','edit','soft')}</div>
@@ -459,7 +537,7 @@ function options(){
     ${draft.results.length?'':matchedAlternatives()}
     <div class="tripGrid">${draft.results.map((o,i)=>`<article class="panel resultCard">${art(o.destination,o.style,o.title)}<div class="tripBody">
       <div class="overline">${esc(o.area||o.destination)} · ${esc(o.style)}</div>
-      <h3>${esc(o.title)}</h3><small>${propertyPics.includes(o.title)?photoLabel(o.title)+' · ':''}<b>Why it fits</b> · ${esc(cardReason(o,draft.brief))}</small><div class="tripButtons">
+      <h3>${esc(o.title)}</h3>${estimate(o)}<small>${propertyPics.includes(o.title)?photoLabel(o.title)+' · ':''}<b>Why it fits</b> · ${esc(cardReason(o,draft.brief))}</small><div class="tripButtons">
       ${btn(draft.choices.includes(o.title)?'✓ Selected':'Select for quote','choose','primary',i)}
       ${btn('Details','detail','soft',i)}${btn(icon('heart')+(state.favorites.includes(o.title)?' Saved':' Save'),'favorite','soft',o.title)}
     </div></div></article>`).join('')}</div>
@@ -504,10 +582,11 @@ function render(){
   if(page==='compare'&&draft.results)main.innerHTML=compare()
   else if(page==='plan'){
     main.innerHTML=`<div class="wrap plan ${draft.results?'hasResults':''}"><section class="panel thread">${conversation()}</section><div>${draft.results?options():details()}</div></div>`
+    const f=$('[data-op=options]');if(f)syncPlanner(f)
   }else if(page==='detail'&&draft.results?.[draft.index]){
     const item=draft.results[draft.index]
     main.innerHTML=`<div class="wrap narrow">${btn(draft.previous==='compare'?'← Comparison':'← All options','expand','soft')}${art(item.destination,item.style,item.title)}
-      <small>${photoLabel(item.title)} · ${esc(item.destination)} · ${credits}</small><h1>${esc(item.title)}</h1>${story(item)}
+      <small>${photoLabel(item.title)} · ${esc(item.destination)} · ${credits}</small><h1>${esc(item.title)}</h1>${estimate(item)}${story(item)}
       ${btn(draft.choices.includes(item.title)?'Remove selection':'Select for quote','choose','primary',draft.index)}
       ${form('extras',area('extras','Customize meals, activities and transfers',draft.brief.extras),'Update package')}
       ${state.settings.sharing?btn('Share this idea','share','soft',item.title):''}</div>`
@@ -981,7 +1060,7 @@ function updateRateTotal(){
  if($('.marketResults'))rateChoice={id:active,stamp:marketStamp(trip()?.searches?.[0]),air:Number($('[name=pickair]:checked')?.value||0),stay:Number($('[name=pickstay]:checked')?.value||0)}
  const pick=ratePick()
  const draftButton=$('[data-act=combineRates]')
- if(draftButton)draftButton.disabled=!pick
+ if(draftButton)draftButton.disabled=!pick||nextDay(pick.air)
  const check=$('[data-op=autoRate] button.primary')
  if(check)check.disabled=['air','stay'].some(k=>$('[name=pick'+k+']')&&!$('[name=pick'+k+']:checked'))
  if(!pick){
@@ -1221,13 +1300,23 @@ async function ask(text){
     if(state.ai)reply.reply=(reply.provider||'Guided mode · AI unavailable')+' · '+reply.reply
     if(current!==draft)return
     const local=clarified(text,draft.brief,reply.fields)
+    if(/palm beach/i.test(text))local.destination=/aruba/i.test(text)?'Aruba':/florida/i.test(text)?'Palm Beach, Florida':'Palm Beach'
+    if(local.ages)local.kids=String(local.ages.match(/\d+/g)?.length||0)
+    const children=text.match(/\b(one|two|three|four|\d+) (?:kids?|children|infants?)\b/i)
+    if(children&&!local.ages)local.kids=String(({one:1,two:2,three:3,four:4})[children[1].toLowerCase()]||+children[1])
+    if(local.start)local.dateMode=local.flexibility?'Flexible dates':'Exact dates'
+    if(/strict budget|no more than|hard cap/i.test(text))local.strict='Strict'
+    const needed=new Set((draft.brief.required||'').split(', ').filter(Boolean))
+    for(const v of musts)if(new RegExp(v.replace(' ','[- ]'),'i').test(text)&&(/must|require|only|need/i.test(text)||v==='Adults only'))needed.add(v)
+    local.required=[...needed].join(', ')
     Object.assign(draft.brief,local)
     if(local.flexibility)reply.reply+=' I filled in provisional dates. Change them or ask the advisor to compare weeks.'
     if(!reply.provider&&Date.now()>=cooldown){
       const labels={destination:'destination',origin:'departure airport',start:'departure date',end:'return date',party:'number of travelers',ages:'ages of children or “Adults only”'}
       const missing=Object.keys(labels).filter(k=>!draft.brief[k]).map(k=>labels[k])
-      reply.reply='Check the details below. '+(missing.length?'Please add your '+missing.join(', ')+'.':'Ready to find options.')+(local.flexibility?' The dates are provisional.':'')
+      reply.reply='Check the details below. '+(missing.length?'Please add your '+missing[0]+'.':'Ready to find options.')+(local.flexibility?' The dates are provisional.':'')
     }
+    if(draft.brief.destination==='Palm Beach')reply.reply='Which Palm Beach do you mean, Aruba or Florida?'
     draft.brief.preferences=[draft.brief.preferences,text].filter(Boolean).join('\n').slice(-1500)
   }catch(e){reply={reply:e.message}}
   if(current!==draft)return
@@ -1535,6 +1624,7 @@ async function submit(f){
     modal.close()
   }else if(op==='options'||op==='extras'){
     Object.assign(draft.brief,values)
+    if(op==='options'){syncPlanner(f);normalizeDates(draft.brief);save()}
     const previous=draft.results?.[draft.index]?.title
     const submitButton=f.querySelector('button.primary')
     const original=submitButton.textContent
@@ -1544,14 +1634,14 @@ async function submit(f){
       delete draft.first
       delete draft.flights
       draft.airport='All'
-      if(+draft.brief.budget>0&&enabled('Flights')){
+      if(draft.brief.start&&+draft.brief.budget>0&&enabled('Flights')){
         submitButton.textContent='Comparing departure airports…'
         try{draft.flights=await api('routes',{brief:draft.brief})}
         catch{draft.flights={mode:'offline',items:[],airports:[]}}
       }
     }
     finally{submitButton.textContent=original}
-    if(draft.flights?.items.length&&['anywhere','open'].includes(draft.brief.destination.toLowerCase())){
+    if(draft.flights?.items?.length&&['anywhere','open'].includes(draft.brief.destination.toLowerCase())){
       const order=draft.flights.items.map(o=>o.title)
       draft.results.sort((a,b)=>(order.includes(a.title)?order.indexOf(a.title):Infinity)-(order.includes(b.title)?order.indexOf(b.title):Infinity))
     }
@@ -1607,7 +1697,12 @@ document.addEventListener('keydown',e=>{
   }
 })
 document.addEventListener('input',e=>{
-  if(e.target.closest('[data-op=options]'))rememberForm()
+  if(e.target.closest('[data-op=options]')){
+    const f=e.target.form
+    if(e.target.hasAttribute('data-age'))f.elements.ages.value=[...f.querySelectorAll('[data-age]')].map(x=>x.value).join(', ')
+    syncPlanner(f)
+    rememberForm()
+  }
   if(e.target.id==='publicFilter'){
     const terms=e.target.value.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
     let count=0

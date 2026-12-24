@@ -1,4 +1,5 @@
 """Run against an isolated demo process with real Chromium."""
+import offline
 import os
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from playwright.sync_api import sync_playwright, expect
 
 def run(browser,width):
     page=browser.new_page(viewport=dict(width=width,height=900))
+    page.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://127.0.0.1:8477/') else r.abort())
     errors=[]
     page.on('pageerror',lambda e: errors.append(e))
     page.set_default_timeout(5000)
@@ -24,7 +26,16 @@ def run(browser,width):
     button('A family beach trip')
     page.get_by_text('Check the details below.',exact=False).wait_for()
     enter('origin','Newark')
-    enter('ages','8 and 12')
+    expect(page.locator('[data-age]')).to_have_count(0)
+    button('Remove Adults')
+    button('Remove Adults')
+    button('Add Children')
+    button('Add Children')
+    expect(page.locator('[data-age]')).to_have_count(2)
+    page.locator('[data-age]').first.select_option('8')
+    page.locator('[data-age]').last.select_option('12')
+    expect(page.locator('[name=ages]')).to_have_value('8, 12')
+    expect(page.locator('[name=party]')).to_have_value('4')
     enter('start',str(date.today()+timedelta(days=90)))
     enter('end',str(date.today()+timedelta(days=97)))
     enter('budget','6000')
@@ -132,7 +143,7 @@ def run(browser,width):
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as folder:
         env=dict(os.environ,MODE='demo',DATA_DIR=folder,DATABASE_URL='',ORIGIN='',MODEL_URL='',RESEARCH_CONTACT='',SERPAPI_KEY='')
-        server=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--port','8477'],env=env)
+        server=subprocess.Popen([sys.executable,'-c',"import sys;sys.path.insert(0,'tests');import offline,uvicorn;uvicorn.run('app:app',port=8477)"],env=env)
         try:
             for _ in range(50):
                 try:

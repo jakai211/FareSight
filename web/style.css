@@ -416,3 +416,14 @@ nav button:focus-visible{outline-offset:-3px}
  .deskHeading small{line-height:1.35}
 }
 @media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.tripFold{padding:.85rem 1rem;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:16px;min-width:0}
+.tripFold summary{cursor:pointer;overflow-wrap:anywhere;font-weight:600}
+.tripFold[open] summary{margin-bottom:1rem}
+.counter{display:grid;grid-template-columns:1fr 44px 3em 44px;align-items:center;margin:.55rem 0}
+.counter button{height:44px;padding:0;font-size:1.25rem}
+.counter output{text-align:center}
+.ageGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:.65rem}
+.tripFold [hidden]{display:none!important}
+.tripFold .check{cursor:pointer;padding:.45rem}
+.tripFold .fields{min-width:0}
+@media(max-width:650px){.tripFold .fields{grid-template-columns:minmax(0,1fr)}.tripFold input,.tripFold select{font-size:16px;min-width:0}}

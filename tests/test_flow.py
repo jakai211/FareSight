@@ -1,3 +1,4 @@
+import offline
 import os
 import tempfile
 import unittest
@@ -435,7 +436,7 @@ class Workflow(unittest.TestCase):
         self.post('market',409,**d)
         flight=dict(price=1200,flights=[dict(departure_airport=dict(id='EWR',time=BRIEF['start']+' 11:00'),
                         arrival_airport=dict(id='NAS',time=BRIEF['start']+' 14:00'),flight_number='FS 100')])
-        stay=dict(name='Private stay',total_rate=dict(extracted_after_taxes_fees=2750,extracted_lowest=2500))
+        stay=dict(name='Private stay',gps_coordinates=dict(latitude=25.08,longitude=-77.34),total_rate=dict(extracted_after_taxes_fees=2750,extracted_lowest=2500))
         def fake(url,**kwargs):
             params=kwargs['params']
             self.assertFalse({'email','name','budget','preferences'}&set(params))
@@ -542,7 +543,7 @@ class Workflow(unittest.TestCase):
         from unittest.mock import patch
         self.send('inquiry',name='Family',consent=True,email='guest@example.test',choices=['Grand Hyatt Baha Mar'],
                   brief=dict(BRIEF,budget='7000',flexibility='Flexible dates'))
-        def fake(params):
+        def fake(params,*args,**kwargs):
             if params['engine']=='google_hotels':
                 return dict(checked='example',rows=[dict(title='Other',total=600,taxes=True),dict(title='Grand Hyatt Baha Mar',total=1200,taxes=True)])
             dep=params['outbound_date']
@@ -631,3 +632,91 @@ class Workflow(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit,'Previous image restored'):
                 update_demo.main()
         self.assertEqual(calls,['changed','original'])
+
+    def test_aruba_boundary(self):
+        import geography,market
+        c=geography.resolve('Palm Beach, Aruba')
+        self.assertEqual(c['codes'],['AUA'])
+        def hotel(lat,lon):
+            return dict(name='Hotel',total_rate=dict(extracted_after_taxes_fees=700),gps_coordinates=dict(latitude=lat,longitude=lon))
+        good=hotel(12.57,-70.04)
+        for item in [hotel(26.7,-80),hotel(26.31,-80.1),dict(good,gps_coordinates={}),dict(good,currency='EUR'),None,dict(good,total_rate={})]:
+            self.assertFalse(market.hotel_rows(dict(properties=[item]),c))
+        self.assertEqual(len(market.hotel_rows(dict(properties=[good,good]),c)),1)
+        self.post('options',422,brief=dict(BRIEF,destination='Palm Beach'))
+        self.assertTrue(self.post('options',brief=dict(BRIEF,destination='Palm Beach, Aruba')))
+        self.assertFalse(self.post('options',brief=dict(BRIEF,destination='Palm Beach, Florida')))
+
+    def test_wrong_airport(self):
+        from unittest.mock import patch
+        import market
+        with patch.object(market,'connected',return_value=True),patch.object(market,'fetch') as f:
+            for code in ['NAS','XXX','AUA,NAS']:
+                with self.assertRaises(app.HTTPException):
+                    market.search(BRIEF,dict(scope='Flights + hotels',origin='EWR',area='Palm Beach',arrival=code),[])
+            f.assert_not_called()
+
+    def test_public_totals(self):
+        import market
+        from unittest.mock import patch
+        b=dict(BRIEF,budget='4000',required='Family friendly',margin='500',rooms='1')
+        h=dict(title='Grand Hyatt Baha Mar',taxes=True,total=3100)
+        a=dict(total=1200,land=b['start']+' 13:00',stops=0)
+        s=dict(start=b['start'],air=dict(rows=[a]),stay=dict(checked='2027-01-01',rows=[h]))
+        with patch.object(market,'connected',return_value=True),patch.object(market,'search',return_value=s):
+            def option(**kw):
+                return next((o for o in self.post('options',brief=dict(b,**kw)) if o['title']==h['title']),{})
+            r=option()
+            self.assertEqual(r['estimate'],dict(amount=4300,above=True,checked='2027-01-01'))
+            self.assertNotIn('3100',str(r))
+            self.assertFalse(option(strict='Strict'))
+            self.assertFalse(option(margin='200'))
+            h['total']=100
+            self.assertFalse(option(strict='Strict')['estimate']['above'])
+            h['taxes']=False
+            self.assertNotIn('estimate',option())
+            h['taxes']=True
+            a['land']=b['end']
+            self.assertNotIn('estimate',option())
+
+    def test_occupancy(self):
+        for change in [dict(rooms='3'),dict(ages='18'),dict(ages='2, ,4'),dict(required='Adults only'),dict(party='10')]:
+            self.post('options',422,brief={**BRIEF,'rooms':'1',**change})
+        for change in [dict(ages='0,1'),dict(rooms='2'),dict(party='12',group='yes'),dict(dateMode='Undecided',start='',end='')]:
+            self.assertTrue(self.post('options',brief={**BRIEF,'rooms':'1',**change}))
+
+    def test_required_tags(self):
+        b=dict(BRIEF,party='2',ages='Adults only',destination='Caribbean',budget='4000',purpose='Romance',required='Adults only, All inclusive')
+        results=self.post('options',brief=b)
+        self.assertTrue(results)
+        self.assertTrue(all('inclusive' in o['tags'] and ('adult' in o['tags'] or 'couples' in o['tags']) for o in results))
+        self.assertNotIn('Cove',str(results))
+        self.assertFalse(self.post('options',brief=dict(b,destination='Aruba')))
+        self.assertTrue(all('beachfront' in o['notes'].lower() for o in self.post('options',brief=dict(BRIEF,required='Beachfront'))))
+
+    def test_mail_transport(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ,SMTP_HOST='mail.example.test',SMTP_FROM='mail@example.test',SMTP_USER='test',SMTP_PASSWORD='test'),patch.object(jobs.smtplib,'SMTP_SSL') as smtp:
+            jobs.deliver(dict(to='customer@example.test',event='Updated itinerary'))
+            msg=smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
+            self.assertEqual(msg['To'],'customer@example.test')
+            self.assertIn('Updated itinerary',msg.get_content())
+            self.assertNotIn('SMTP_PASSWORD',str(msg))
+
+    def test_google_callback(self):
+        from unittest.mock import patch
+        from urllib.parse import urlparse,parse_qs
+        with patch.object(app,'DEMO',False),patch.dict(os.environ,GOOGLE_CLIENT_ID='fake',GOOGLE_SECRET='fake'),patch.object(app.httpx,'post') as token,patch('google.oauth2.id_token.verify_oauth2_token',return_value=dict(email='a@example.test',email_verified=True)):
+            start=self.c.get('/api/google',follow_redirects=False)
+            params=parse_qs(urlparse(start.headers['location']).query)
+            self.assertEqual(params['redirect_uri'],['http://testserver/api/callback'])
+            target='/api/callback?code=fake&state='+params['state'][0]
+            self.assertEqual(TestClient(app.app).get(target).status_code,403)
+            token.assert_not_called()
+            old=self.c.cookies.get('sid')
+            token.return_value.json.return_value={'id_token':'fake'}
+            self.assertEqual(self.c.get(target,follow_redirects=False).status_code,307)
+            self.assertNotEqual(old,self.c.cookies.get('sid'))
+            self.assertEqual(self.get()['email'],'a@example.test')
+            self.assertFalse(self.get()['agent'])
+            self.assertEqual(self.c.get(target).status_code,403)

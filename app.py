@@ -66,6 +66,7 @@ async def guard(request,forward):
         while bucket and bucket[0]<time.time()-60:
             bucket.popleft()
         cap=6 if request.url.path in ('/api/login','/api/code','/api/verify','/api/ask','/api/upload') else 80
+        if request.url.path=='/api/options':cap=10
         if DEMO and request.url.path=='/api/ask':
             cap=30
         if len(bucket)>=cap:
@@ -220,13 +221,28 @@ def brief_data(data):
     b=data.get('brief')
     check(isinstance(b,dict),'Trip details required',422)
     b={k:str(b.get(k,''))[:1500].strip() for k in
-       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact','priority')}
+       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact','priority','rooms','group','required','margin','strict','dateMode','duration','month')}
     try:
-        assert_dates=date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
+        if b['dateMode']=='Undecided':b['start']=b['end']=''
+        assert_dates=b['dateMode']=='Undecided' or date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
         valid=assert_dates and 0<int(b['party'])<=200 and b['destination'] and b['origin'] and b['ages']
     except ValueError:
         valid=False
     check(valid,'Check destination, party, departure, ages and future dates',422)
+    import geography
+    check(b['destination'].casefold()!='palm beach','Choose Palm Beach, Aruba or Palm Beach, Florida',422)
+    if b['destination'].casefold()=='palm beach, aruba':b['destination']='Aruba'
+    if b['destination'].casefold()=='palm beach, florida':b['destination']='Palm Beach, Florida'
+    center=geography.resolve(b['destination'])
+    if center:b['location']=center
+    check(not b['margin'] or (b['margin'].isdigit() and len(b['margin'])<=5),'Check budget flexibility',422)
+    if b['rooms']:
+        import re
+        ages=[] if b['ages'].lower()=='adults only' else b['ages'].split(',')
+        check(all(re.fullmatch(r'\s*\d{1,2}',a) and int(a)<=17 for a in ages) and
+              b['rooms'].isdigit() and len(b['rooms'])<=3 and 1<=int(b['rooms'])<=int(b['party'])-len(ages)
+              and (int(b['party'])<=9 or b['group']=='yes') and not (ages and 'Adults only' in b['required']),
+              'Check room occupancy, party size and ages',422)
     if b['budget']:
         check(number(b['budget'])>0,'Use a positive budget or leave it open',422)
     return b
@@ -248,6 +264,12 @@ def options(r:Request,data:dict):
             unique[key].pop('total',None)
         else:
             unique[key]=visible(item,s.get('agent',False))
+    rates=market.estimates(b,offers,disabled)
+    for item in list(unique.values()):
+        name=item['title']
+        if name in rates:
+            if rates[name]: item['estimate']=rates[name]
+            else:unique.pop((item['destination'],name),None)
     return list(unique.values())
 
 
@@ -572,9 +594,12 @@ def callback(r:Request,state:str,code:str):
         record=read(run,'oauth:'+state)
         check(record and record['sid']==r.cookies.get('sid') and record['until']>time.time())
         run('DELETE FROM records WHERE id=?','oauth:'+state)
-    token=httpx.post('https://oauth2.googleapis.com/token',data=dict(client_id=os.environ['GOOGLE_CLIENT_ID'],
+    try:
+        token=httpx.post('https://oauth2.googleapis.com/token',data=dict(client_id=os.environ['GOOGLE_CLIENT_ID'],
         client_secret=os.environ['GOOGLE_SECRET'],code=code,grant_type='authorization_code',redirect_uri=ORIGIN+'/api/callback'),timeout=10).json()
-    check('id_token' in token)
+    except (ValueError,httpx.HTTPError):
+        raise HTTPException(503,'Google unavailable. Restart sign-in.')
+    check(isinstance(token,dict) and 'id_token' in token)
     response=RedirectResponse('/#trips')
     try:
         login(r,response,{'credential':token['id_token']})

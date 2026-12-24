@@ -100,7 +100,7 @@ def explore(code,b):
 
 def choices(b,library,disabled):
     origin=airports(b['origin'])
-    if not b.get('budget') or float(b['budget'])<=0 or 'Flights' in disabled:
+    if not b.get('start') or not b.get('budget') or float(b['budget'])<=0 or 'Flights' in disabled:
         return dict(mode='off',items=[],airports=[])
     real=connected()
     mode='indicative' if real else 'sample' if DEMO else 'offline'
