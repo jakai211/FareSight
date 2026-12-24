@@ -638,9 +638,9 @@ def google(r:Request):
 def callback(r:Request,state:str,code:str):
     check(not DEMO and len(state)<=128 and len(code)<=4096)
     with database() as run:
-        session(run,r)
         record=read(run,'oauth:'+state)
         check(record and record['sid']==r.cookies.get('sid') and record['until']>time.time())
+        session(run,r)
         run('DELETE FROM records WHERE id=?','oauth:'+state)
     try:
         token=httpx.post('https://oauth2.googleapis.com/token',data=dict(client_id=os.environ['GOOGLE_CLIENT_ID'],
