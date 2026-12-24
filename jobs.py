@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from email.message import EmailMessage
 
 import httpx
+import market
 
 from store import DEMO, ROOT, database, read, uid, write
 from engine import now, research
@@ -124,6 +125,8 @@ def schedule():
                     if feed:
                         t['next_check']=time.time()+3600*b.get('frequency',24)
                 for ref in set(refs+[o['basis'] for o in history]):
+                    if ref and ref.startswith('Indicative '):
+                        continue
                     series=[o for o in history if o['basis']==ref]
                     if not series:
                         continue
@@ -189,6 +192,7 @@ async def worker():
             if time.time()>=due:
                 due=time.time()+60
                 await asyncio.to_thread(schedule)
+                await asyncio.to_thread(market.check_one,alert)
                 try:
                     await asyncio.to_thread(backup)
                 except Exception:

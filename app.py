@@ -4,6 +4,7 @@ import io
 import os
 from providers import enabled
 import flights
+import market
 import agency
 from destinations import directory, plans
 from services import contains_price, traveler_text
@@ -92,7 +93,7 @@ def space(s):
     return 'workspace:'+s['space']
 
 
-def view(s,w):
+def view(s,w,run=None):
     email=s.get('email','')
     result=dict(push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
@@ -104,7 +105,10 @@ def view(s,w):
             result[k]=w[k]
         result.update(allSlots=w['slots'],health=overview(w),templates=w.get('templates',[]),
                       promotions=w.get('promotions',[]),categories=CATEGORIES)
-        result['trips']=[dict(t,outlooks=reports(t),plans=plans(t) if DEMO else []) for t in w['trips']]
+        result['health'].update(flights=flights.connected(),flightLimit=os.getenv('FLIGHT_MONTHLY_CALLS','0'),guides=bool(os.getenv('RESEARCH_CONTACT')))
+        if run:
+            result['health']['flightCalls']=read(run,'flight-meter:'+day()[:7]) or 0
+        result['trips']=[dict(t,searchDefaults=market.defaults(t,w['knowledge']),outlooks=reports(t),plans=plans(t) if DEMO else []) for t in w['trips']]
     elif email:
         for t in w['trips']:
             if t['email']==email:
@@ -197,7 +201,7 @@ def login(r:Request,response:Response,data:dict):
         token=uid()
         write(run,'session:'+token,s)
         response.set_cookie('sid',token,max_age=43200,httponly=True,secure=ORIGIN.startswith('https:'),samesite='lax')
-        return view(s,read(run,space(s)))
+        return view(s,read(run,space(s)),run)
 
 
 @app.post('/api/ask')
@@ -262,6 +266,27 @@ def find_trip(w,s,key):
     t=next((trip for trip in w['trips'] if trip['id']==key),None)
     check(t and (s['agent'] or (s['email'] and s['email']==t['email'])))
     return t
+
+
+@app.post('/api/market')
+def market_search(r:Request,data:dict):
+    key=data.get('id')
+    with database() as run:
+        s=session(run,r)
+        check(s.get('agent'))
+        w=read(run,space(s))
+        t=find_trip(w,s,key)
+        disabled=w['settings'].get('disabled',[])
+    # External calls must not block other workspace transactions.
+    result=market.search(t['brief'],data,disabled)
+    with database() as run:
+        current=session(run,r)
+        check(current.get('agent') and space(s)==space(current))
+        w=read(run,space(current))
+        t=find_trip(w,current,key)
+        t['searches']=[result]+t.get('searches',[])[:9]
+        write(run,space(current),w)
+        return dict(searches=t['searches'],calls=read(run,'flight-meter:'+day()[:7]) or 0)
 
 
 def number(value):
@@ -396,6 +421,8 @@ def command(r:Request,data:dict):
                     task['done']=not task.get('done')
                 elif op=='draft':
                     t['draft']=field('text')
+                elif op=='rateWatch':
+                    market.watch(t,data)
                 elif op=='package':
                     t['offers'].append(agency.package(data,now()))
                     t['timeline'].append(dict(time=now(),event='Package comparison saved'))
@@ -459,7 +486,7 @@ def command(r:Request,data:dict):
                     if address:
                         write(run,'mail:'+uid(),dict(to=address,event=event,trip=t['id']))
         write(run,space(s),w)
-        return view(s,w)
+        return view(s,w,run)
 
 
 @app.post('/api/upload')

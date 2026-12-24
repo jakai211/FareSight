@@ -305,3 +305,12 @@ nav button:focus-visible{outline-offset:-3px}
 .listing:hover{background:var(--pale)}
 .browseLibrary summary{font:normal 24px var(--font)}
 .browseLibrary details[open] summary{margin-bottom:18px}
+
+.rateRow{display:flex;align-items:center;gap:10px;padding:12px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.rateRow small{display:block;color:var(--sub)}
+.rateRow span{flex:1;min-width:0}
+.rateRow input{flex:0 0 18px;width:18px;accent-color:var(--accent)}
+.rateRow:has(input:checked){background:var(--pale);border-radius:8px}
+.marketResults{min-width:0}
+.marketResults .notice{margin:14px 0}
+@media(max-width:540px){.rateRow{flex-wrap:wrap}.rateRow strong{width:100%;padding-left:26px}}

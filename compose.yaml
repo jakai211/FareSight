@@ -8,6 +8,7 @@ services:
     ports: ["127.0.0.1:8111:8000"]
     environment:
       MODE: demo
+      RESEARCH_CONTACT: "${DEMO_RESEARCH_CONTACT:-}"
       SERPAPI_KEY: "${DEMO_SERPAPI_KEY:-}"
       FLIGHT_MONTHLY_CALLS: "${DEMO_FLIGHT_CALLS:-0}"
       GROQ_API_KEY: "${DEMO_GROQ_API_KEY:-}"

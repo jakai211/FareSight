@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 folder=tempfile.TemporaryDirectory()
 os.environ.update(DATA_DIR=folder.name,MODE='demo',ORIGIN='http://testserver')
-for key in ('DATABASE_URL','MODEL_URL','WATCH_FEED','RESEARCH_CONTACT'):
+for key in ('DATABASE_URL','MODEL_URL','WATCH_FEED','RESEARCH_CONTACT','SERPAPI_KEY','RESEARCH_URL'):
     os.environ.pop(key,None)
 
 import app
@@ -421,3 +421,115 @@ class Workflow(unittest.TestCase):
         client=self.role('client')['trips'][0]
         for key in ['offers','observations','secret-reference','Private vendor','3099.99']:
             self.assertNotIn(key,str(client))
+
+    def test_private_market_and_monitor(self):
+        import market
+        from unittest.mock import patch,Mock
+        self.lead()
+        t=self.role('agent')['trips'][0]
+        self.assertEqual(t['searchDefaults']['arrival'],'NAS')
+        d=dict(id=t['id'],origin='EWR,JFK',arrival='NAS',scope='Flights + hotels',area='Nassau')
+        self.post('market',409,**d)
+        flight=dict(price=1200,flights=[dict(departure_airport=dict(id='EWR',time=BRIEF['start']+' 11:00'),
+                        arrival_airport=dict(id='NAS',time=BRIEF['start']+' 14:00'),flight_number='FS 100')])
+        stay=dict(name='Private stay',total_rate=dict(extracted_after_taxes_fees=2750,extracted_lowest=2500))
+        def fake(url,**kwargs):
+            params=kwargs['params']
+            self.assertFalse({'email','name','budget','preferences'}&set(params))
+            result=Mock()
+            if params['engine']=='google_flights':
+                self.assertEqual(params['children'],2)
+                self.assertEqual(params['adults'],2)
+                result.json.return_value=dict(best_flights=[flight,None],price_insights={'price_history':[[1700000000,975],[1700010000,980]]})
+            else:
+                self.assertEqual(params['children_ages'],'8,11')
+                result.json.return_value=dict(properties=[stay,dict(name='No stay rate',rate_per_night={'extracted_lowest':100})])
+            return result
+        with patch.dict(os.environ,SERPAPI_KEY='hidden-test-key',FLIGHT_MONTHLY_CALLS='8'),patch.object(market.httpx,'get',side_effect=fake) as get:
+            self.post('market',422,**dict(d,ages='infant'))
+            self.post('market',422,**dict(d,ages='1,6'))
+            self.post('market',422,**dict(d,origin='example.test'))
+            get.assert_not_called()
+            result=self.post('market',**d)
+            self.assertNotIn('hidden-test-key',str(result))
+            s=result['searches'][0]
+            self.assertEqual(s['air']['insights']['low'],975)
+            self.assertEqual([r['total'] for r in s['stay']['rows']],[2750])
+            self.assertTrue(self.post('market',**d)['searches'][0]['stay']['cached'])
+            self.assertEqual(get.call_count,2)
+            args=dict(id=t['id'],stamp=market.stamp(s),air=0,stay=0,hours=24,drop=50)
+            self.send('rateWatch',422,**args)
+            rec=self.send('rateWatch',agree=True,**args)['trips'][0]
+            self.assertEqual(rec['rateWatch']['last'],3950)
+            self.assertNotIn('Private stay',str(self.role('client')))
+            self.post('market',403,**d)
+            self.send('rateWatch',403,id=t['id'],stop=True)
+            self.role('agent')
+            import time
+            future=time.time()+90000
+            flight['price']=1100
+            with patch.object(market.time,'time',return_value=future):
+                market.check_one(jobs.alert)
+            self.assertEqual(self.get()['trips'][0]['rateWatch']['last'],3850)
+            self.assertEqual(sum('indicative price drop' in a['event'] for a in self.get()['alerts']),1)
+            stay['name']='Wrong property'
+            with patch.object(market.time,'time',return_value=future+90000):
+                market.check_one(jobs.alert)
+            active=self.get()['trips'][0]
+            self.assertEqual(len(active['observations']),2)
+            self.assertIn('No comparable',active['rateWatch']['status'])
+            self.send('booking',id=t['id'],status='Booked',confirmation='TEST',cancel=str(date.today()))
+            with patch.object(market.time,'time',return_value=future+180000):
+                market.check_one(jobs.alert)
+            self.assertEqual(get.call_count,6)
+            self.send('rateWatch',id=t['id'],stop=True)
+            self.assertNotIn('rateWatch',self.get()['trips'][0])
+
+    def test_market_limits_and_isolation(self):
+        import market
+        from unittest.mock import patch
+        import httpx
+        self.lead()
+        t=self.role('agent')['trips'][0]
+        with patch.dict(os.environ,SERPAPI_KEY='hidden-test-key',FLIGHT_MONTHLY_CALLS='1'),patch.object(market.httpx,'get',side_effect=httpx.TimeoutException('hidden-test-key')) as get:
+            r=self.post('market',id=t['id'],origin='EWR',arrival='NAS',area='Nassau',scope='Flights + hotels')
+            self.assertNotIn('hidden-test-key',str(r))
+            self.assertIn('error',r['searches'][0]['air'])
+            self.assertIn('limit',r['searches'][0]['stay']['error'])
+            routes=self.post('routes',brief=dict(BRIEF,budget='7000'))
+            self.assertTrue(routes['partial'])
+            self.assertFalse(routes['items'])
+            self.assertEqual(get.call_count,1)
+
+    def test_weather_is_area_only(self):
+        import conditions
+        from unittest.mock import patch,Mock
+        brief=dict(BRIEF,start=str(date.today()),end=str(date.today()+timedelta(days=3)))
+        resp=Mock(status_code=200,headers={})
+        one=dict(time=brief['start']+'T12:00:00Z',data=dict(instant=dict(details=dict(air_temperature=20))))
+        resp.json.return_value=dict(properties=dict(meta=dict(updated_at='example'),timeseries=[one]))
+        with patch.dict(os.environ,RESEARCH_CONTACT='test@example.test'),patch.object(conditions.httpx,'get',return_value=resp) as get:
+            for _ in range(2):
+                self.assertIn('68–68',conditions.forecast(brief,[dict(area='Nassau',directory=True)]))
+            self.assertEqual(get.call_count,1)
+            self.assertEqual(set(get.call_args.kwargs['params']),{'lat','lon'})
+            self.assertIn('Too early',conditions.forecast(BRIEF,[dict(area='Nassau',directory=True)]))
+
+    def test_search_setup(self):
+        from infra import update_demo
+        from unittest.mock import patch,Mock
+        from io import BytesIO
+        env=dict(DEMO_SERPAPI_KEY='',DEMO_RESEARCH_CONTACT='',DEMO_FLIGHT_CALLS='0')
+        def response(plan):
+            request=Mock()
+            request.open.return_value=BytesIO(b'{"plan_name":"'+plan+b' Plan","total_searches_left":210}')
+            return request
+        with patch.object(update_demo.sys.stdin,'isatty',return_value=True),patch('getpass.getpass',return_value='x'*30),patch('builtins.input',side_effect=['','ops@example.test']):
+            with patch('urllib.request.build_opener',return_value=response(b'Starter')):
+                with self.assertRaises(SystemExit):
+                    update_demo.configure(env)
+            self.assertFalse(env['DEMO_SERPAPI_KEY'])
+            with patch('urllib.request.build_opener',return_value=response(b'Free')):
+                update_demo.configure(env)
+        self.assertEqual(env['DEMO_FLIGHT_CALLS'],'120')
+        self.assertEqual(env['DEMO_RESEARCH_CONTACT'],'ops@example.test')

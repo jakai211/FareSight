@@ -149,8 +149,8 @@ function home(){
 function clockDay(){return new Date().toISOString().slice(0,10)}
 function sampleBrief(){
  const start=new Date()
- start.setUTCFullYear(start.getUTCFullYear()+1,10,1)
- const end=new Date(start);end.setUTCDate(8)
+ start.setUTCDate(start.getUTCDate()+90)
+ const end=new Date(start);end.setUTCDate(start.getUTCDate()+7)
  return {destination:'Bahamas',origin:'Newark',start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),ages:'8, 12',party:'4',style:'Flexible',budget:'5000',preferences:'Family trip with a water park'}
 }
 function compare(){
@@ -432,6 +432,7 @@ function render(){
   page=location.hash.slice(1)||'home'
   document.body.dataset && (document.body.dataset.page=page)
   header()
+  if(state.agent&&trip()?.searches?.length)queueMicrotask(updateRateTotal)
   aside.innerHTML=''
   if(page==='compare'&&draft.results)main.innerHTML=compare()
   else if(page==='plan'){
@@ -514,7 +515,7 @@ function toolsPanel(){
 }
 function diagnostics(){
  const h=state.health||{}
- const rows=[['Process uptime',h.uptime===undefined?'Browser preview':Math.floor(h.uptime/60)+' minutes'],['Primary AI',h.models?.[0]],['Backup AI',h.models?.[1]],['Flight search',h.flights],['Flight calls this month',h.flightCalls??0],['Monthly flight cap',h.flightLimit??0],['Travel feed',h.research],['Watch feed',h.watch],['Email',h.mail],['Last backup',h.backup||'No snapshot recorded'],['AI calls today',h.daily??0],['Daily limit',h.limit??0],...Object.entries(h.metrics||{})]
+ const rows=[['Process uptime',h.uptime===undefined?'Browser preview':Math.floor(h.uptime/60)+' minutes'],['Primary AI',h.models?.[0]],['Backup AI',h.models?.[1]],['Flights and hotels',h.flights],['Search attempts this month',h.flightCalls??'Refresh for count'],['Monthly search cap',h.flightLimit??0],['Destination guides',h.guides],['Travel feed',h.research],['Watch feed',h.watch],['Email',h.mail],['Last backup',h.backup||'No snapshot recorded'],['AI calls today',h.daily??0],['Daily limit',h.limit??0],...Object.entries(h.metrics||{})]
  return panel('Service status',empty('Configuration and process counters. Provider billing is tracked separately.')+rows.map(([k,v])=>`<div class="line">${esc(k)}<b>${typeof v==='boolean'||v===undefined?(v?'Configured':'Off'):esc(v)}</b></div>`).join(''))
 }
 function insertTemplates(kind){
@@ -788,6 +789,104 @@ function makeItinerary(t){
  }).join('\n')
 }
 
+function watchPanel(t){
+ const w=t.rateWatch
+ if(!w)return ''
+ const paused=['Declined','Canceled','Completed','Traveling'].includes(t.status)||w.criteria.start<=clockDay()||(t.status==='Booked'&&!(t.booking.cancel>clockDay()))
+ return panel('Watching '+esc(w.criteria.scope),
+  '<p>'+esc(w.terms)+'</p><strong>'+cash(w.last)+'</strong> · '+esc(paused?'Paused':w.status)+
+  '<p>Drop threshold '+cash(w.drop)+' · Every '+esc(w.hours)+' hours'+(paused?'':' · Next check '+date(new Date(w.due*1000).toISOString()))+'</p>'+
+  btn('Stop automatic checks','stopRate','soft'))
+}
+function watchControls(s){
+ if((s.air&&!s.air.rows?.length)||(s.stay&&!s.stay.rows?.length))return ''
+ return group('Monitor selected rates',form('autoRate',
+   select('hours','Hours between checks',state.demo?['6']:['6','12','24','48','72','168'],state.demo?'6':'24')+
+   field('drop','Minimum drop in USD','number',50,true)+
+   (state.demo?empty('Demo workspaces expire 12 hours after the session begins. Only checks scheduled before expiry can run.'):'')+
+   empty('One watch per trip. Each check uses up to '+(s.air&&s.stay?'two searches':'one search')+'. Rechecking stops at departure or a booked trip’s cancellation cutoff. This comparison cannot guarantee identical return flights, rooms or terms.')+
+   tick('agree','Use my search quota and replace any previous watch'),'Start automatic checks'))
+}
+
+
+function searchPanel(t){
+ if(state.preview)return ''
+ const d=t.searchDefaults||{}, prev=t.searches?.[0]||{}, h=state.health||{}
+ const controls=h.flights?form('market',
+   select('scope','Search',['Flights + hotels','Flights','Hotels'],prev.scope)+
+   field('origin','Departure airports','text',prev.origin||d.origin)+
+   field('arrival','Arrival airports','text',prev.arrival||d.arrival)+
+   field('area','City or hotel only','text',prev.area||d.area||t.brief.destination)+
+   field('ages','Child ages or Adults only','text',prev.ages?.join(', ')||(prev.ages?'Adults only':t.brief.ages),true)+
+   select('offset','Shift both dates by days',['0','-1','1','-2','2','-3','3','-7','7'],String(prev.offset||0))+
+   '<small class="wide">Use airport codes separated by commas. Confirm the proposed airports and hotel area before searching. One search per category. Matching results are reused for 30 minutes. No names or contact details.</small>',
+   'Check live rates'):empty('Live rates are off. Configure SerpApi on the server. You can still compare supplier offers below.')
+ return watchPanel(t)+group('Live flights & hotels',
+  '<p>'+esc(t.brief.start)+' – '+esc(t.brief.end)+' · '+esc(t.brief.party)+' travelers</p>'+controls+
+  '<p role="status" class="marketStatus"></p><div class="marketResults">'+searchResults(t)+'</div>')
+}
+function searchResults(t){
+ const history=t.searches||[]
+ const last=history[0]
+ if(!last)return ''
+ const older=history.slice(1).map(s=>group(esc(s.start+' · '+(s.arrival||s.area)+' · '+(s.air?.checked||s.stay?.checked||'Unavailable').slice(0,16)),rateRows(s,false))).join('')
+ return rateRows(last,true)+watchControls(last)+(older?group('Previous searches · '+(history.length-1),older):'')
+}
+function rateRows(s,current){
+ const head='<h3>'+esc(s.start)+' – '+esc(s.end)+'</h3><p>'+esc([s.origin&&s.origin+' → '+s.arrival,s.area,s.party+' travelers',s.ages.length?'Child ages '+s.ages.join(', '):'Adults only'].filter(Boolean).join(' · '))+'</p>'
+ const sections=['air','stay'].map(key=>{
+   const res=s[key],air=key==='air'
+   if(!res)return ''
+   const label='<h3>'+(air?'Round-trip airfare':'Full stay')+'</h3>'
+   if(res.error)return label+empty(esc(res.error))
+   const i=res.insights||{}
+   return label+'<small>Google '+(air?'Flights':'Hotels')+' via SerpApi · '+date(res.checked)+(res.cached?' · cached':'')+'</small>'+
+   (i.low?'<p>Lowest observed route price '+cash(i.low)+' on '+esc(i.day)+' · '+i.samples+' observations</p>':'')+
+   (i.typical?'<p>Typical route range '+i.typical.map(cash).join(' – ')+'</p>':'')+
+   (res.rows.length?res.rows.map((r,index)=>{
+     const title=air?r.origin+' → '+r.arrival+' · '+r.title:r.title
+     const note=air?r.depart+' → '+r.land+' · '+r.stops+' stops':(r.taxes?'Includes reported taxes and fees':'Check taxes and fees')+(r.rating?' · '+r.rating+' stars from guests':'')
+     const content='<span><b>'+esc(title)+'</b><small>'+esc(note)+'</small></span><strong>'+cash(r.total)+'</strong>'
+     return current?'<label class="rateRow"><input type="radio" name="pick'+key+'" value="'+index+'" '+(index===0?'checked':'')+'>'+content+'</label>':'<div class="rateRow">'+content+'</div>'
+   }).join(''):empty('No matching totals returned. Check the area, dates or party.'))
+ }).join('')
+ const both=s.air?.rows?.length&&s.stay?.rows?.length
+ return head+sections+empty('Indicative USD rates. Recheck party pricing, return flight, baggage, room capacity and mandatory fees. Fares count ages 12+ as adults. No seats or rooms held.')+
+  (current&&both?'<div class="notice" id="rateTotal" aria-live="polite"></div>'+btn('Draft package from selection','combineRates','primary'):'')
+}
+function ratePick(){
+ const s=trip()?.searches?.[0]
+ const air=s?.air?.rows?.[$('[name=pickair]:checked')?.value]
+ const stay=s?.stay?.rows?.[$('[name=pickstay]:checked')?.value]
+ if(air&&stay)return {s,air,stay}
+}
+function updateRateTotal(){
+ const pick=ratePick()
+ if(!pick)return
+ const total=pick.air.total+pick.stay.total,b=Number(trip().brief.budget)
+ $('#rateTotal').textContent='Flights + stay '+cash(total)+(b?' · '+cash(Math.abs(b-total))+(total>b?' over budget':' left for all other expenses'):'')+'. Excludes extras.'
+}
+function combineRates(){
+ const pick=ratePick()
+ if(!pick)return
+ const {s,air,stay}=pick
+ const f=$('[data-op=package]')
+ if(['supplier','evidence',...Object.keys(costLabels),'description','terms','benefits','valid'].some(k=>f.elements[k].value)&&!confirm('Replace the current package draft?'))return
+ f.reset()
+ const values={origin:air.origin,departure:s.start,returnDate:s.end,air:air.total,stay:stay.total,
+   supplier:stay.title,evidence:'Google Flights '+s.air.checked+' / Google Hotels '+s.stay.checked+' via SerpApi',
+   description:[air.title,air.origin+' to '+air.arrival,air.depart,s.party+' travelers',stay.taxes?'Hotel tax included as reported':'Check hotel taxes','Verify return flight and extras'].join(' · ')}
+ Object.entries(values).forEach(([k,v])=>f.elements[k].value=v)
+ f.elements.verified.checked=false
+ f.closest('details').open=true
+ f.elements.air.dispatchEvent(new Event('input',{bubbles:true}))
+ f.elements.tax.focus()
+}
+document.addEventListener('change',event=>{
+ if(['pickair','pickstay'].includes(event.target.name))updateRateTotal()
+})
+
+
 function advisor(t){
   const b=t.booking
   const people=t.people||[]
@@ -795,9 +894,9 @@ function advisor(t){
   const pending=people.reduce((sum,x)=>sum+Number(x.cost)-Number(x.settled),0)
   return group('Private research · '+esc(t.research),
     btn('Refresh','refresh','soft')+btn('Restart','restart','soft')+btn('Stop','stop','soft')+
-    `<p>${esc(t.report.summary)}</p>`+(t.report.sources||[]).map(x=>`<p>${esc(x.title)} · ${esc(x.notes)} · ${source(x.source)} · ${date(x.checked)}</p>`).join(''),true)+
+    `<p>${esc(t.report.summary)}</p>`+(t.report.weather?'<p>'+esc(t.report.weather)+'</p><small>Adapted from <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>':'')+(t.report.sources||[]).map(x=>`<p>${esc(x.title)} · ${esc(x.notes)} · ${source(x.source)} · ${date(x.checked)}</p>`).join(''),true)+
     (t.brief.contact?`<p class="notice">Pricing by ${esc(t.brief.contact.toLowerCase())} · ${esc(t.brief.contact==='Phone'?t.phone:t.email)}</p>`:'')+
-    recommendation(t)+routeCosts(t)+costCards(t)+
+    searchPanel(t)+recommendation(t)+routeCosts(t)+costCards(t)+
     packageTool(t)+group('Compare supplier offers',offerDelta(t)+comparisonTable(t)+btn('Review captured text','pasteOffer','soft')+rows([...t.offers].sort((a,b)=>net(a)-net(b)),o=>`<article><h3>${esc(o.supplier)} · ${cash(net(o))}</h3><p>${esc(o.description)} · Fees ${cash(o.fees)}<br>${esc(o.departure)} · ${esc(o.origin)} · Ground ${cash(o.transfer||0)} · Credit ${cash(o.credit||0)} ${esc(o.loyalty)}<br>${esc(o.benefits)}<br>${esc(o.terms)}</p>${offerActions(o,t)}</article>`)+
       form('offer','<label>Supplier<input name="supplier" required list="companies"><datalist id="companies">'+state.suppliers.map(o=>`<option value="${esc(o.title)}"></option>`).join('')+'</datalist></label>'+
       field('price','Base USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport')+field('departure','Departure date','date')+
@@ -1011,7 +1110,7 @@ async function click(a,v){
       brief.purpose='Family'
       const choices=ranked(await api('options',{brief}),brief).slice(0,2).map(x=>x.title)
       if(!choices.length)return notify('Enable resorts in Settings for the example.')
-      const routes=enabled('Flights')?await api('routes',{brief}):{}
+      const routes=state.preview&&enabled('Flights')?await api('routes',{brief}):{}
       await change('inquiry',{snapshot:routes.snapshot,name:'Jordan Rivera',email:'guest@example.test',brief,choices,consent:true})
       state=await api('login',{role:'agent'})
       active=state.trips[0].id
@@ -1033,6 +1132,8 @@ async function click(a,v){
     case 'clear':case 'stop':case 'restart':await change(a);break
     case 'refresh':state=await api('state');break
     case 'acceptPlan':case 'declinePlan':await change('decision',{value:a==='acceptPlan'?'Accepted':'Declined',quote:v});break
+    case 'stopRate':await change('rateWatch',{stop:true});break
+    case 'combineRates':return combineRates()
     case 'trackOffer':await change(a,{index:+v});notify('Added to price history');break
     case 'outline':{
       const el=$('[data-op=booking] [name=itinerary]')
@@ -1059,6 +1160,26 @@ async function click(a,v){
 }
 async function submit(f){
   const data=new FormData(f), values=Object.fromEntries(data), op=f.dataset.op
+  if(op==='autoRate'){
+    const s=trip().searches[0]
+    await change('rateWatch',{...values,stamp:[s.air?.checked,s.stay?.checked].join('|'),air:$('[name=pickair]:checked')?.value,stay:$('[name=pickstay]:checked')?.value})
+    render()
+    return notify('Automatic checks scheduled')
+  }
+  if(op==='market'){
+    const t=trip(),status=$('.marketStatus')
+    status.textContent='Checking current rates for this party…'
+    try{
+      const result=await api('market',{...values,id:t.id})
+      if(!f.isConnected||trip()!==t)return
+      t.searches=result.searches
+      state.health.flightCalls=result.calls
+      status.textContent=result.calls+' of '+state.health.flightLimit+' monthly searches used.'
+      $('.marketResults').innerHTML=searchResults(t)
+      updateRateTotal()
+    }catch(err){status.textContent=err.message}
+    return
+  }
   if(op==='connectAI'&&state.canConnect)return connectAI(f,values)
   if(state.agent&&['quote','booking','message','entry','settings'].includes(op)){
     const visible=[values.details,values.itinerary,values.text,values.public&&values.notes,values.promo,values.intro]

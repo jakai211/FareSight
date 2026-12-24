@@ -47,12 +47,32 @@ def run(browser,width):
     button('Submit request')
     button('Done')
     button('Sign in')
+    def advisor(route):
+        real=route.fetch()
+        view=real.json()
+        view['health'].update(flights=True,flightLimit=120)
+        route.fulfill(response=real,json=view)
+    page.route('**/api/login',advisor)
     button('Open advisor demo')
     page.locator('[data-act=trip]').last.click()
-    page.get_by_text('Build a package',exact=True).click()
+    page.unroute('**/api/login')
+    page.get_by_text('Live flights & hotels',exact=True).click()
+    expect(page.locator('[data-op=market] [name=arrival]')).to_have_value('NAS')
+    def example(route):
+        fields=route.request.post_data_json
+        assert fields['origin']=='EWR,JFK,LGA'
+        result=dict(start='2027-11-06',end='2027-11-13',ages=[8,12],party=4,origin='EWR',arrival='NAS',area='Nassau',
+                    air=dict(checked='2026-12-22T22:30',rows=[dict(title='Test flight',total=800,origin='EWR',arrival='NAS',depart='09:00',land='13:00',stops=0)]),
+                    stay=dict(checked='2026-12-22T22:30',rows=[dict(title='Private test provider',total=1600,taxes=True)]))
+        route.fulfill(json=dict(calls=2,searches=[result]))
+    page.route('**/api/market',example)
+    button('Check live rates')
+    expect(page.locator('#rateTotal')).to_contain_text('2,400')
+    button('Draft package from selection')
     pkg=page.locator('[data-op=package]')
-    for key,value in [('supplier','Private test provider'),('air','800'),('stay','1600'),('credit','100'),('evidence','Case A')]:
-        pkg.locator('[name='+key+']').fill(value)
+    expect(pkg.locator('[name=stay]')).to_have_value('1600')
+    expect(pkg.locator('[name=verified]')).not_to_be_checked()
+    pkg.locator('[name=credit]').fill('100')
     expect(pkg.locator('output')).to_contain_text('2,300')
     pkg.locator('[name=verified]').check()
     button('Save private package')
@@ -83,7 +103,7 @@ def run(browser,width):
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as folder:
-        env=dict(os.environ,MODE='demo',DATA_DIR=folder,DATABASE_URL='',ORIGIN='',MODEL_URL='',RESEARCH_CONTACT='')
+        env=dict(os.environ,MODE='demo',DATA_DIR=folder,DATABASE_URL='',ORIGIN='',MODEL_URL='',RESEARCH_CONTACT='',SERPAPI_KEY='')
         server=subprocess.Popen([sys.executable,'-m','uvicorn','app:app','--port','8477'],env=env)
         try:
             for _ in range(50):

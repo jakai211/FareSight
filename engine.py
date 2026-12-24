@@ -196,7 +196,9 @@ def research(trip, state):
         lines.append('Model unavailable. Local research only.')
     if 'Attractions' not in disabled:
         sources.extend(travel_guides(brief['destination']))
-    return dict(summary='\n'.join(lines),sources=sources,checked=now())
+    from conditions import forecast
+    weather=forecast(brief,selected) if 'Weather' not in disabled else ''
+    return dict(summary='\n'.join(lines),sources=sources,checked=now(),weather=weather)
 
 
 def travel_guides(destination):

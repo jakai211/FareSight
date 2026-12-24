@@ -6,6 +6,12 @@ umask 077
 cd "$(dirname "$0")/.."
 run_demo() { docker compose -p faresight-sandbox --profile demo "$@"; }
 test -n "$(run_demo ps -q demo)" || { echo 'Start the sandbox first.'; exit 1; }
+# Preserve the active search configuration during an AI-only update.
+current_demo=$(run_demo ps -q demo)
+for pair in DEMO_SERPAPI_KEY:SERPAPI_KEY DEMO_FLIGHT_CALLS:FLIGHT_MONTHLY_CALLS DEMO_RESEARCH_CONTACT:RESEARCH_CONTACT; do
+  value=$(docker inspect "$current_demo" | python3 -c 'import json,sys; print(dict(s.split("=",1) for s in json.load(sys.stdin)[0]["Config"]["Env"]).get(sys.argv[1],""))' "${pair#*:}")
+  export "${pair%:*}=$value"
+done
 echo 'Use only free accounts with billing disabled. Leave both blank to disable AI.'
 read -rs -p 'Groq key (hidden): ' DEMO_GROQ_API_KEY
 echo

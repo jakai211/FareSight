@@ -32,21 +32,31 @@ def airports(origin):
 
 def connected():
     return bool(os.getenv('SERPAPI_KEY') and os.getenv('FLIGHT_MONTHLY_CALLS','0').isdigit()
-                and 0<int(os.getenv('FLIGHT_MONTHLY_CALLS','0'))<=100)
+                and 0<int(os.getenv('FLIGHT_MONTHLY_CALLS','0'))<=200)
+
+
+def reserve(run):
+    # Explore, Hotels and Flights share one account. Count attempts, including failures.
+    meter='flight-meter:'+str(date.today())[:7]
+    used=read(run,meter) or 0
+    stamp=time.time()
+    recent=[t for t in read(run,'search-hour') or [] if t>stamp-3600]
+    if not connected() or used>=int(os.environ['FLIGHT_MONTHLY_CALLS']) or len(recent)>=45:
+        return False
+    write(run,meter,used+1)
+    write(run,'search-hour',recent+[stamp])
+    return True
 
 
 def explore(code,b):
     # Reserve a call before the request. Reuse only matching airport and dates.
     key='air:'+code+':'+b['start']+':'+b['end']
-    meter='flight-meter:'+str(date.today())[:7]
     with database() as run:
         old=read(run,key)
         if old and old['until']>time.time():
             return old['rows']
-        used=read(run,meter) or 0
-        if used>=int(os.environ['FLIGHT_MONTHLY_CALLS']):
+        if not reserve(run):
             return None
-        write(run,meter,used+1)
     try:
         result=httpx.get('https://serpapi.com/search.json',params=dict(engine='google_travel_explore',
             departure_id=code,outbound_date=b['start'],return_date=b['end'],type=1,adults=1,
