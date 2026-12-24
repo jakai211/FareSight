@@ -6,14 +6,44 @@ from flights import ARRIVALS, AREAS
 
 CODES={'Midtown Manhattan': 'JFK,EWR,LGA', 'Chicago Loop': 'ORD,MDW', 'San Diego Bayfront': 'SAN', 'Union Square': 'SFO', 'Logan Airport': 'BOS', 'New Orleans': 'MSY', 'LAX': 'LAX', 'Washington DC': 'DCA,IAD', 'Nassau': 'NAS', 'Orlando': 'MCO', 'Miami Beach': 'MIA,FLL', 'San Juan': 'SJU', 'Cancún': 'CUN', 'Montego Bay': 'MBJ', 'Punta Cana': 'PUJ', 'Providenciales': 'PLS', 'Palm Beach': 'AUA', 'Myrtle Beach': 'MYR', 'Santorini': 'JTR', 'Corfu': 'CFU', 'Grindelwald': 'ZRH', 'Andermatt': 'ZRH', 'Tokyo': 'HND,NRT', 'Waikiki': 'HNL', 'London': 'LHR,LGW', 'Paris': 'CDG,ORY', 'Rome': 'FCO', 'Barcelona': 'BCN', 'Las Vegas Strip': 'LAS', 'Negril': 'MBJ', 'Kahului': 'OGG', 'Liberia': 'LIR', 'Playa del Carmen': 'CUN', 'Hamilton': 'BDA'}
 REGIONS={'Midtown Manhattan': 'US', 'Chicago Loop': 'US', 'San Diego Bayfront': 'US', 'Union Square': 'US', 'Logan Airport': 'US', 'New Orleans': 'US', 'LAX': 'US', 'Washington DC': 'US', 'Nassau': 'BS', 'Orlando': 'US', 'Miami Beach': 'US', 'San Juan': 'PR', 'Cancún': 'MX', 'Montego Bay': 'JM', 'Punta Cana': 'DO', 'Providenciales': 'TC', 'Palm Beach': 'AW', 'Myrtle Beach': 'US', 'Santorini': 'GR', 'Corfu': 'GR', 'Grindelwald': 'CH', 'Andermatt': 'CH', 'Tokyo': 'JP', 'Waikiki': 'US', 'London': 'GB', 'Paris': 'FR', 'Rome': 'IT', 'Barcelona': 'ES', 'Las Vegas Strip': 'US', 'Negril': 'JM', 'Kahului': 'US', 'Liberia': 'CR', 'Playa del Carmen': 'MX', 'Hamilton': 'BM'}
+# City centers for bounding public hotel searches. Coordinates are approximate.
+EXTRA={
+ 'Newark':('US',40.736,-74.173,'EWR,JFK,LGA'), 'Philadelphia':('US',39.95,-75.16,'PHL'),
+ 'Boston':('US',42.36,-71.06,'BOS'), 'Dallas':('US',32.78,-96.8,'DFW,DAL'),
+ 'Houston':('US',29.76,-95.37,'IAH,HOU'), 'Seattle':('US',47.61,-122.33,'SEA'),
+ 'Denver':('US',39.74,-104.99,'DEN'), 'Atlanta':('US',33.75,-84.39,'ATL'),
+ 'Tampa':('US',27.95,-82.46,'TPA,PIE'), 'Fort Lauderdale':('US',26.12,-80.14,'FLL,MIA'),
+ 'West Palm Beach':('US',26.715,-80.05,'PBI'), 'San Diego':('US',32.72,-117.16,'SAN'),
+ 'Phoenix':('US',33.45,-112.07,'PHX'), 'Charlotte':('US',35.23,-80.84,'CLT'),
+ 'Austin':('US',30.27,-97.74,'AUS'), 'Detroit':('US',42.33,-83.05,'DTW'),
+ 'Baltimore':('US',39.29,-76.61,'BWI'), 'Nashville':('US',36.16,-86.78,'BNA'),
+ 'Toronto':('CA',43.65,-79.38,'YYZ,YTZ'), 'Vancouver':('CA',49.28,-123.12,'YVR'),
+ 'Montreal':('CA',45.5,-73.57,'YUL'), 'Puerto Vallarta':('MX',20.65,-105.23,'PVR'),
+ 'Cabo San Lucas':('MX',22.89,-109.91,'SJD'), 'Mexico City':('MX',19.43,-99.13,'MEX'),
+ 'Willemstad':('CW',12.11,-68.93,'CUR'), 'Oranjestad':('AW',12.52,-70.04,'AUA'),
+ 'Bridgetown':('BB',13.1,-59.62,'BGI'), 'Santo Domingo':('DO',18.48,-69.91,'SDQ'),
+ 'Madrid':('ES',40.42,-3.7,'MAD'), 'Lisbon':('PT',38.72,-9.14,'LIS'),
+ 'Dublin':('IE',53.35,-6.26,'DUB'), 'Amsterdam':('NL',52.37,4.9,'AMS'),
+ 'Athens':('GR',37.98,23.73,'ATH'), 'Venice':('IT',45.44,12.33,'VCE'),
+ 'Florence':('IT',43.77,11.25,'FLR'), 'Zurich':('CH',47.38,8.54,'ZRH'),
+ 'Dubai':('AE',25.2,55.27,'DXB'), 'Singapore':('SG',1.29,103.85,'SIN'),
+ 'Sydney':('AU',-33.87,151.21,'SYD'), 'Bangkok':('TH',13.75,100.5,'BKK,DMK')}
+CENTERS=POINTS.copy()
+for city,(country,lat,lon,codes) in EXTRA.items():
+    CENTERS[city]=(lat,lon)
+    CODES[city]=codes
+    REGIONS[city]=country
+ALIASES={**NEAR,'New York':'Midtown Manhattan','NYC':'Midtown Manhattan','San Francisco':'Union Square',
+         'Las Vegas':'Las Vegas Strip','Chicago':'Chicago Loop','Los Angeles':'LAX','Honolulu':'Waikiki',
+         'Cancun':'Cancún','Miami':'Miami Beach','Washington':'Washington DC','Palm Beach, Florida':'West Palm Beach'}
 KNOWN=set(','.join(CODES.values()).split(','))|{a for codes in AREAS.values() for a in codes}
 def resolve(area):
     key=area.casefold().strip()
     if key in ('palm beach, aruba','aruba'): key='palm beach'
-    name=next((a for a in [*POINTS,*NEAR] if a.casefold()==key),None)
+    name=next((a for a in [*CENTERS,*ALIASES] if a.casefold()==key),None)
     if not name:return
-    city=NEAR.get(name,name)
-    lat,lon=POINTS[city]
+    city=ALIASES.get(name,name)
+    lat,lon=CENTERS[city]
     return dict(city=city,country=REGIONS[city],lat=lat,lon=lon,codes=CODES[city].split(','))
 
 def compatible(center,gps):

@@ -1,3 +1,4 @@
+import occupancy
 import geography as geo
 """Private, on-demand route and stay checks. No raw provider payloads in the store."""
 from datetime import datetime, timezone, date, timedelta
@@ -97,9 +98,9 @@ def hotel_rows(body,center):
         inclusive=price(rates.get('extracted_after_taxes_fees'))
         total=rates['extracted_after_taxes_fees'] if inclusive else rates.get('extracted_lowest')
         if price(total):
-            rows.append(dict(title=text(item['name']),total=total,taxes=inclusive,
+            rows.append(dict(title=text(item['name']),total=total,taxes=inclusive,token=item.get('property_token') if isinstance(item.get('property_token'),str) else None,
                         rating=item.get('overall_rating') if price(item.get('overall_rating')) else None))
-    return sorted({(r['title'],r['total'],r['taxes']):r for r in rows}.values(),key=lambda x:x['total'])[:12]
+    return sorted({(r['title'],r['total'],r['taxes'],r['token']):r for r in rows}.values(),key=lambda x:x['total'])[:12]
 
 
 def fetch(params,center=None,fresh=False):
@@ -167,37 +168,59 @@ def search(b,data,disabled,fresh=False):
     except (ValueError,OverflowError,TypeError):
         raise HTTPException(422,'Check dates, party (1–9) and child ages (for example 7, 12 or Adults only).')
     center=geo.resolve(area)
-    if end<=start or b.get('rooms','1') not in ('1','',1) or b.get('group')=='yes':
+    if end<=start or b.get('group')=='yes':
         raise HTTPException(422,'Check dates or request an advisor occupancy review.')
     if air and not set((origin+','+arrival).split(','))<=geo.KNOWN:
         raise HTTPException(422,'Unsupported airport. Confirm with the advisor.')
     if stay and (not center or (air and not set(arrival.split(','))<=set(center['codes']))):
         raise HTTPException(422,'Hotel area and arrival airports must match a supported region.')
-    if air and any(a<2 for a in ages):
-        raise HTTPException(422,'Confirm infant seating with the airline. Use Hotels for a stay-only search.')
+    infants=sum(a<2 for a in ages)
+    seating=data.get('seating') or b.get('seating','')
+    if air and infants and (seating not in ('Own seat','On lap') or
+                            (seating=='On lap' and infants>party-len(ages))):
+        raise HTTPException(422,'Choose infant seating. Each lap infant needs an adult.')
+    groups=occupancy.split(party,ages,int(b.get('rooms') or 1)) if stay else []
     result=dict(origin=origin if air else '',arrival=arrival if air else '',area=area if stay else '',
-                start=str(start),end=str(end),party=party,ages=ages,scope=mode,offset=offset)
+                start=str(start),end=str(end),party=party,ages=ages,scope=mode,offset=offset,
+                seating=seating if infants else '',groups=groups)
     if air:
-        kids=sum(a<12 for a in ages)
-        result['air']=fetch(dict(engine='google_flights',type=1,departure_id=origin,arrival_id=arrival,
-                        outbound_date=str(start),return_date=str(end),adults=party-kids,children=kids),fresh=fresh)
+        kids=sum(2<=a<12 for a in ages)
+        params=dict(engine='google_flights',type=1,departure_id=origin,arrival_id=arrival,
+                    outbound_date=str(start),return_date=str(end),adults=party-kids-infants,children=kids)
+        if infants:params['infants_on_lap' if seating=='On lap' else 'infants_in_seat']=infants
+        if 'Nonstop' in b.get('required',''):params['stops']=1
+        result['air']=fetch(params,fresh=fresh)
     if stay:
-        params=dict(engine='google_hotels',q=area+', '+('Aruba' if center['country']=='AW' else center['country']),check_in_date=str(start),check_out_date=str(end),
-                    adults=party-len(ages),children=len(ages))
-        if ages:
-            params['children_ages']=','.join(str(max(a,1)) for a in ages)
-        result['stay']=fetch(params,center,fresh)
+        looked_up={}
+        parts=[]
+        for group in groups:
+            params=dict(engine='google_hotels',q=area+', '+('Aruba' if center['country']=='AW' else center['country']),check_in_date=str(start),check_out_date=str(end),
+                        adults=group['adults'],children=len(group['ages']))
+            if group['ages']:
+                params['children_ages']=','.join(str(max(a,1)) for a in group['ages'])
+            key=json.dumps(params,sort_keys=True)
+            if key not in looked_up:looked_up[key]=fetch(params,center,fresh)
+            parts.append(looked_up[key])
+            if parts[-1].get('error'):break
+        result['stay']=parts[0] if len(parts)==1 else occupancy.combine(parts)
         result['geo']=center
     return result
 
 def match(row,kind):
     if kind=='air':
         return [row[k] for k in ('origin','arrival','title','depart','land','stops')]
-    return [row['title'],row['taxes']]
+    return [row['title'],row['taxes']]+([row['token']] if row.get('token') else [])
 
 
 def watch(t,data):
     from store import uid
+    if 'paused' in data:
+        w=t.get('rateWatch')
+        if not w or type(data['paused']) is not bool or w['id']!=data.get('watch'):
+            raise HTTPException(409,'Refresh this watch before changing it.')
+        w['paused']=data['paused']
+        if not w['paused']:w['due']=time.time()+w['hours']*3600
+        return
     if data.get('stop'):
         t.pop('rateWatch',None)
         return
@@ -219,7 +242,7 @@ def watch(t,data):
                     raise ValueError()
                 chosen[kind]=match(row,kind)
                 total+=row['total']
-        if not chosen or not eligible(t,s):
+        if not chosen or not eligible({**t,'rateWatch':{}},s):
             raise ValueError()
     except (IndexError,KeyError,ValueError,TypeError,OverflowError):
         raise HTTPException(422,'Choose current rates, future dates and a valid interval. Booked trips need a future cancellation cutoff.')
@@ -234,7 +257,7 @@ def watch(t,data):
                     [' '.join(map(str,v)) for v in chosen.values()])+' · Confirm return, room type, fees and cancellation terms.'
     basis='Indicative '+s['scope']+' '+key[:8]
     t['rateWatch']=dict(id=key,hours=hours,drop=threshold,criteria=criteria,match=chosen,terms=terms,
-                        basis=basis,due=time.time()+hours*3600,status='Scheduled',last=round(total,2))
+                        basis=basis,original=round(total,2),due=time.time()+hours*3600,status='Scheduled',last=round(total,2))
     t['observations'].append(dict(total=round(total,2),time=now(),basis=basis,terms=terms,source='SerpApi baseline'))
 
 
@@ -244,7 +267,7 @@ def stamp(s):
 
 def eligible(t,w):
     today=str(date.today())
-    return (t['status'] not in ('Completed','Canceled','Traveling','Declined') and w['start']>today
+    return (not t.get('rateWatch',{}).get('paused') and t['status'] not in ('Completed','Canceled','Traveling','Declined') and w['start']>today
             and (t['status']!='Booked' or t['booking'].get('cancel','')>today))
 
 

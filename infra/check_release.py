@@ -10,9 +10,11 @@ from urllib.parse import urlsplit
 
 def issues(env):
     failures=[]
-    for key in ('AGENT_EMAIL','GOOGLE_CLIENT_ID','GOOGLE_SECRET','TOTP_SECRET','SMTP_HOST','SMTP_FROM'):
+    for key in ('AGENT_EMAIL','GOOGLE_CLIENT_ID','GOOGLE_SECRET','TOTP_SECRET','SMTP_FROM'):
         if not env.get(key):
             failures.append('Missing '+key)
+    if not env.get('SMTP_HOST') and not env.get('RESEND_API_KEY'):failures.append('Missing mail transport')
+    if env.get('RESEND_TEST_TO') or env.get('SMTP_FROM','').endswith('@resend.dev'):failures.append('Replace test email sender')
     origin=urlsplit(env.get('ORIGIN',''))
     if origin.scheme!='https' or not origin.hostname or origin.hostname.endswith('.example') or origin.path not in ('','/') or origin.username or origin.query or origin.fragment:
         failures.append('Configure a dedicated HTTPS ORIGIN')

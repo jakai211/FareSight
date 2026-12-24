@@ -54,7 +54,7 @@ def expiry_key(email):
 
 
 def request_verification(run,email,agent):
-    if DEMO or not os.getenv('SMTP_HOST'):
+    if DEMO or not (os.getenv('SMTP_HOST') or os.getenv('RESEND_API_KEY')):
         raise HTTPException(503,'Email login needs a configured sender.')
     if not re.fullmatch(r"[\w.+-]{1,80}@[\w.-]{1,120}\.[a-z]{2,24}",email):
         raise HTTPException(422,'Check the email address.')
@@ -132,5 +132,5 @@ def overview(w):
     return dict(active=len(active),deadlines=sorted(deadlines),uptime=int(time.monotonic()-START),
                 metrics=dict(metrics),models=[enabled(k) for k in ('','BACKUP_')],
                 research=bool(os.getenv('RESEARCH_URL')),watch=bool(os.getenv('WATCH_FEED')),
-                mail=bool(os.getenv('SMTP_HOST')))
+                mail=bool(os.getenv('SMTP_HOST') or os.getenv('RESEND_API_KEY')))
 

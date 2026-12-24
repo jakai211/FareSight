@@ -27,7 +27,10 @@ def airports(origin):
             return codes
         if origin.upper() in codes:
             return [origin.upper()]+[a for a in codes if a!=origin.upper()]
-    if len(origin)==3 and origin.isascii() and origin.isalpha():
+    from geography import resolve,KNOWN
+    center=resolve(origin)
+    if center:return center["codes"]
+    if origin.upper() in KNOWN and len(origin)==3 and origin.isascii() and origin.isalpha():
         return [origin.upper()]
     return []
 

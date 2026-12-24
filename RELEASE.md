@@ -54,3 +54,21 @@ The sandbox on remote port 8111 uses fictional accounts. Google only runs in the
 6. Before sandbox updates save the old revision with `git rev-parse HEAD > ~/faresight-prior`. To roll back the sandbox code run `git checkout --detach "$(cat ~/faresight-prior)" && python3 infra/update_demo.py`. This does not restore data. Back up agency data separately before updates.
 
 Only tax-inclusive hotel totals matched to a directory title and same-day flights produce a combined public estimate. No agency feed amounts are used. Results include a timestamp and exclusions. New eligible searches can use two SerpApi calls plus up to three Explore calls when a budget is supplied. Automated inquiry research can check up to five weekly departures in month mode (ten calls). The shared server cap still applies. Compare dates by checking another date for the same property, party and duration within 30 minutes. The date graph ranks those observations only. Refresh before quoting.
+
+### Private configuration wizard (supersedes manual first-time setup above)
+
+Run `python3 infra/setup_local.py` once from a private SSH terminal in the repo. It creates .env with mode 0600 and refuses replacement. Existing .env users should edit that file directly with the names in .env.example. Keep credentials and the generated authenticator key out of screenshots, commits and chats. Each deployment uses separate storage and configuration. The agency service does not import sandbox API keys. Set the optional travel keys and monthly limit separately if needed, and divide the provider quota across deployments.
+
+Use GOOGLE_CLIENT_ID and GOOGLE_SECRET from the web OAuth client. The agency profile uses ORIGIN=http://localhost:8111 with the local port forwarded to 8112 on the server. Set the web client's exact callback to http://localhost:8111/api/callback. Add the test accounts to the OAuth test audience. Use the nominated AGENT_EMAIL to test the second factor, then a different Google account to check customer-only access. For an existing configuration, generate TOTP_SECRET with `python3 -c 'import base64,secrets;print(base64.b32encode(secrets.token_bytes(20)).decode())'` in a private terminal. Enroll the key manually as time based, six digits, 30 seconds.
+
+Geoapify is optional. The wizard uses a daily cap of 50. For DigitalOcean select resend for HTTPS delivery. Use a sending-only API key and the email on your Resend account. The wizard sets SMTP_FROM=onboarding@resend.dev and RESEND_TEST_TO to your own inbox. Other recipients are suppressed during testing. For real delivery verify your domain, replace SMTP_FROM and remove RESEND_TEST_TO. Never enable public access while using test settings.
+
+After starting the private agency container, send a single explicit delivery test to your configured test inbox using the following command on the Droplet.
+
+```bash
+docker compose -p faresight-agency --profile agency exec -T agency python -c 'import os,jobs; jobs.deliver(dict(to=os.environ["RESEND_TEST_TO"],event="FareSight delivery test"))'
+```
+
+Check receipt in your own inbox. Never send customer records during setup.
+
+Multi-room pricing uses separate searches for distinct occupancies. Identical occupancy requests share one result. Combining requires the same property token, name and tax basis. Room estimates require simultaneous availability confirmation. Infant flights require explicit seating. Infants younger than one remain age zero on the inquiry and use age one only for the Google Hotels request. Pausing a watch preserves its observations. Resuming schedules the next check one configured interval later. Up to one flight and one search per distinct room mix can be used per date, including each alternate date and scheduled check.

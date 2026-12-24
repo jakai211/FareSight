@@ -27,6 +27,17 @@ def deliver(mail):
         m.set_content('Your FareSight code expires in ten minutes. '+mail['code'])
     else:
         m.set_content(mail['event']+'. Sign in to review your trip. '+os.environ['ORIGIN'])
+    if os.getenv('RESEND_API_KEY'):
+        if os.getenv('RESEND_TEST_TO') and mail['to'].casefold()!=os.environ['RESEND_TEST_TO'].casefold():
+            raise ValueError('Test sender only allows delivery to the configured inbox')
+        headers={'Authorization':'Bearer '+os.environ['RESEND_API_KEY']}
+        if mail.get('delivery'):headers['Idempotency-Key']=mail['delivery']
+        response=httpx.post('https://api.resend.com/emails',headers=headers,
+                            json={'from':str(m['From']),'to':[mail['to']],'subject':str(m['Subject']),'text':m.get_content()},
+                            timeout=12,follow_redirects=False)
+        response.raise_for_status()
+        if not response.json().get('id'):raise ValueError('Missing provider receipt')
+        return
     with smtplib.SMTP_SSL(os.environ['SMTP_HOST'],int(os.getenv('SMTP_PORT','465')),context=ssl.create_default_context(),timeout=12) as smtp:
         smtp.login(os.environ['SMTP_USER'],os.environ['SMTP_PASSWORD'])
         smtp.send_message(m)
@@ -160,7 +171,7 @@ def schedule():
                 run('DELETE FROM records WHERE id=?',key)
                 if DEMO:
                     run('DELETE FROM records WHERE id=?','workspace:'+session['space'])
-        for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'routes:%' OR id LIKE 'air:%' OR id LIKE 'places:%'").fetchall():
+        for key,raw in run("SELECT id,payload FROM records WHERE id LIKE 'routes:%' OR id LIKE 'air:%' OR id LIKE 'places:%' OR id LIKE 'oauth:%' OR id LIKE 'challenge:%' OR id LIKE 'verify:%'").fetchall():
             if json.loads(raw)['until']<time.time():
                 run('DELETE FROM records WHERE id=?',key)
         live=set()
@@ -174,7 +185,7 @@ def schedule():
 
 
 def outbox():
-    if DEMO or (not os.getenv('SMTP_HOST') and not push_key()):
+    if DEMO or (not os.getenv('SMTP_HOST') and not os.getenv('RESEND_API_KEY') and not push_key()):
         return
     with database() as run:
         rows=run("SELECT id,payload FROM records WHERE id LIKE 'mail:%' LIMIT 10").fetchall()
@@ -193,11 +204,13 @@ def outbox():
             except Exception:
                 metrics['push_errors']+=1
         try:
-            if os.getenv('SMTP_HOST'):
-                deliver(m)
+            if os.getenv('SMTP_HOST') or os.getenv('RESEND_API_KEY'):
+                if os.getenv('RESEND_TEST_TO') and m['to'].casefold()!=os.environ['RESEND_TEST_TO'].casefold():
+                    metrics['test_mail_blocked']+=1
+                else:deliver(dict(m,delivery=key))
         except Exception:
             with database() as run:
-                write(run,key,dict(m,retry=time.time()+600))
+                write(run,key,dict(m,retry=time.time()+(60 if "code" in m else 600)))
         else:
             with database() as run:
                 run('DELETE FROM records WHERE id=?',key)

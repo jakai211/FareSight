@@ -191,7 +191,7 @@ def login(r:Request,response:Response,data:dict):
                 info=id_token.verify_oauth2_token(data['credential'],GoogleRequest(),os.environ['GOOGLE_CLIENT_ID'])
             except Exception:
                 raise HTTPException(401,'Invalid Google account')
-            check(info.get('email_verified') and info.get('email'))
+            check(info.get('email_verified') is True and isinstance(info.get('email'),str) and info['email'])
             email=info['email'].lower()
             agent=bool(email==AGENT and AGENT)
             if agent:
@@ -203,6 +203,7 @@ def login(r:Request,response:Response,data:dict):
                 write(run,nonce,True)
             s.update(email=email,agent=agent)
         run('DELETE FROM records WHERE id=?',key)
+        run('DELETE FROM records WHERE id=?','challenge:'+r.cookies['sid'])
         token=uid()
         write(run,'session:'+token,s)
         response.set_cookie('sid',token,max_age=43200,httponly=True,secure=ORIGIN.startswith('https:'),samesite='lax')
@@ -223,7 +224,7 @@ def brief_data(data):
     b=data.get('brief')
     check(isinstance(b,dict),'Trip details required',422)
     b={k:str(b.get(k,''))[:1500].strip() for k in
-       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact','priority','rooms','group','required','margin','strict','dateMode','duration','month')}
+       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact','priority','rooms','seating','group','required','margin','strict','dateMode','duration','month')}
     try:
         if b['dateMode']=='Undecided':b['start']=b['end']=''
         assert_dates=b['dateMode']=='Undecided' or date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
@@ -238,21 +239,26 @@ def brief_data(data):
     for entry in geography.suggestions():
         city=entry['city']
         if b['destination'].casefold()==entry['label'].casefold() or b['destination'].upper() in entry['codes']:
-            b['destination']=city
+            b['destination']={'ZRH':'Zurich','CUN':'Cancún','MBJ':'Montego Bay','AUA':'Aruba'}.get(b['destination'].upper(),city)
         if b['origin'].casefold()==entry['label'].casefold():
             b['origin']=entry['codes'][0]
+    if b['destination'].casefold()=='cancun':b['destination']='Cancún'
     center=geography.resolve(b['destination'])
     if b['destination']=='Palm Beach':b['destination']='Aruba'
     b['departureAirports']=flights.airports(b['origin'])
     if center:b['location']=center
     check(not b['margin'] or (b['margin'].isdigit() and len(b['margin'])<=5),'Check budget flexibility',422)
+    b['rooms']=b['rooms'] or '1'
     if b['rooms']:
         import re
-        ages=[] if b['ages'].lower()=='adults only' else b['ages'].split(',')
+        ages=[] if b['ages'].lower()=='adults only' else re.split(r'\s*(?:,|and)\s*|\s+',b['ages'])
         check(all(re.fullmatch(r'\s*\d{1,2}',a) and int(a)<=17 for a in ages) and
               b['rooms'].isdigit() and len(b['rooms'])<=3 and 1<=int(b['rooms'])<=int(b['party'])-len(ages)
               and (int(b['party'])<=9 or b['group']=='yes') and not (ages and 'Adults only' in b['required']),
               'Check room occupancy, party size and ages',422)
+    check(not ('Adults only' in b['required'] and 'Family friendly' in b['required']),'Choose one guest policy',422)
+    if b['seating']=='On lap':
+        check(sum(int(a)<2 for a in ages)<=int(b['party'])-len(ages),'Each lap infant needs an adult',422)
     if b['budget']:
         check(number(b['budget'])>0,'Use a positive budget or leave it open',422)
     return b
@@ -630,7 +636,9 @@ def google(r:Request):
 
 @app.get('/api/callback')
 def callback(r:Request,state:str,code:str):
+    check(not DEMO and len(state)<=128 and len(code)<=4096)
     with database() as run:
+        session(run,r)
         record=read(run,'oauth:'+state)
         check(record and record['sid']==r.cookies.get('sid') and record['until']>time.time())
         run('DELETE FROM records WHERE id=?','oauth:'+state)
@@ -639,7 +647,7 @@ def callback(r:Request,state:str,code:str):
         client_secret=os.environ['GOOGLE_SECRET'],code=code,grant_type='authorization_code',redirect_uri=ORIGIN+'/api/callback'),timeout=10).json()
     except (ValueError,httpx.HTTPError):
         raise HTTPException(503,'Google unavailable. Restart sign-in.')
-    check(isinstance(token,dict) and 'id_token' in token)
+    check(isinstance(token,dict) and isinstance(token.get('id_token'),str) and token['id_token'])
     response=RedirectResponse('/#trips')
     try:
         login(r,response,{'credential':token['id_token']})

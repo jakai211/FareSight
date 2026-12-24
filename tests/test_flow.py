@@ -465,6 +465,13 @@ class Workflow(unittest.TestCase):
             self.send('rateWatch',422,**args)
             rec=self.send('rateWatch',agree=True,**args)['trips'][0]
             self.assertEqual(rec['rateWatch']['last'],3950)
+            watch=rec['rateWatch']['id']
+            paused=self.send('rateWatch',id=t['id'],watch=watch,paused=True)['trips'][0]
+            self.assertFalse(market.eligible(paused,paused['rateWatch']['criteria']))
+            self.send('rateWatch',409,id=t['id'],watch='old',paused=False)
+            resumed=self.send('rateWatch',id=t['id'],watch=watch,paused=False)['trips'][0]
+            self.assertTrue(market.eligible(resumed,resumed['rateWatch']['criteria']))
+            self.assertEqual(resumed['rateWatch']['original'],3950)
             self.assertNotIn('Private stay',str(self.role('client')))
             self.post('market',403,**d)
             self.send('rateWatch',403,id=t['id'],stop=True)
@@ -765,3 +772,101 @@ class Workflow(unittest.TestCase):
             for i in range(2):
                 jobs.alert(run,w,w['trips'][0],'Price drop')
             self.assertEqual(sum(a['event']=='Price drop' for a in w['alerts']),1)
+
+    def test_multiroom_infant_rates(self):
+        import market
+        from unittest.mock import patch
+        criteria=dict(origin='EWR',arrival='NAS',area='Nassau',scope='Flights + hotels')
+        b=dict(BRIEF,rooms='2',ages='0,8',seating='On lap')
+        def fixture(p,*args,**kwargs):
+            if p['engine']=='google_flights':
+                self.assertEqual((p['adults'],p['children'],p['infants_on_lap']),(2,1,1))
+                return dict(rows=[],checked='today')
+            self.assertEqual(p['adults'],1)
+            self.assertIn(p['children_ages'],['1','8'])
+            row=dict(title='Stay',token='same',taxes=True,total=800 if p['children_ages']=='1' else 1000)
+            return dict(rows=[row,dict(row,token='other'+p['children_ages'])],checked='today')
+        with patch.object(market,'connected',return_value=True),patch.object(market,'fetch',side_effect=fixture) as f:
+            r=market.search(b,criteria,[])
+            self.assertEqual(f.call_count,3)
+            self.assertEqual([x['total'] for x in r['stay']['rows']],[1800])
+            self.assertEqual(r['groups'][0]['ages'],[0])
+            f.reset_mock()
+            r=market.search(dict(b,ages='8,8'),dict(criteria,scope='Hotels'),[])
+            self.assertEqual(f.call_count,1)
+            self.assertEqual(r['stay']['rows'][0]['total'],2000)
+            with self.assertRaises(app.HTTPException):
+                market.search(dict(b,ages='0,1,7',rooms='1'),criteria,[])
+
+    def test_infant_seat(self):
+        import market
+        from unittest.mock import patch
+        with patch.object(market,'connected',return_value=True),patch.object(market,'fetch',return_value={}) as f:
+            market.search(dict(BRIEF,ages='1,12',seating='Own seat'),dict(scope='Flights',origin='EWR',arrival='NAS'),[])
+            params=f.call_args.args[0]
+            self.assertEqual(params['infants_in_seat'],1)
+            self.assertEqual(params['adults'],3)
+            self.assertNotIn('infants_on_lap',params)
+
+    def test_room_fail_closed(self):
+        import occupancy
+        a=dict(title='Hotel',total=600,taxes=True,token='a')
+        for other in [dict(a,token='b'),dict(a,taxes=False),dict(a,token=None)]:
+            self.assertFalse(occupancy.combine([dict(rows=[r],checked='now') for r in (a,other)])['rows'])
+        self.assertIn('error',occupancy.combine([dict(rows=[a]),dict(error='quota')]))
+
+    def test_airport_aliases(self):
+        import flights,geography
+        self.assertEqual(flights.airports('Lisbon'),['LIS'])
+        self.assertEqual(flights.airports('XXX'),[])
+        self.assertIn('PBI',geography.resolve('Palm Beach, Florida')['codes'])
+        self.assertNotIn('PBI',geography.resolve('Palm Beach, Aruba')['codes'])
+        self.assertEqual(geography.resolve('Cancun')['country'],'MX')
+        self.assertEqual(app.brief_data(dict(brief=dict(BRIEF,destination='CUN')))['destination'],'Cancún')
+
+    def test_local_setup(self):
+        from infra import setup_local
+        from unittest.mock import patch
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'.env'
+            with patch.object(setup_local,'getpass',side_effect=['agent@example.test','test.apps.googleusercontent.com','example','geo','smtp.example.test','agent@example.test','user','pass']),patch('builtins.input',side_effect=['y','smtp','']),patch('builtins.print'):
+                setup_local.configure(path)
+            self.assertEqual(path.stat().st_mode&0o777,0o600)
+            self.assertIn("ORIGIN='http://localhost:8111'",path.read_text())
+            self.assertIn("GEO_DAILY_CALLS='50'",path.read_text())
+            self.assertIn("SMTP_PORT='465'",path.read_text())
+            with self.assertRaises(SystemExit):setup_local.configure(path)
+
+    def test_role_and_origin(self):
+        self.assertEqual(self.c.post('/api/login',headers={'Origin':'https://elsewhere.example'},json=dict(role='agent')).status_code,403)
+        self.assertFalse(self.get()['agent'])
+        self.post('verify',403,otp='000000')
+        self.post('market',403,id='invalid')
+        self.post('options',422,brief=dict(BRIEF,required='Adults only, Family friendly'))
+
+    def test_resend_inbox_and_idempotency(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ,RESEND_API_KEY='test-key',RESEND_TEST_TO='owner@example.test',SMTP_FROM='onboarding@resend.dev'),patch.object(jobs.httpx,'post') as send:
+            with self.assertRaises(ValueError):jobs.deliver(dict(to='other@example.test',event='Trip'))
+            send.assert_not_called()
+            send.return_value.json.return_value={'id':'receipt'}
+            jobs.deliver(dict(to='owner@example.test',event='Trip',delivery='mail:1'))
+            req=send.call_args.kwargs
+            self.assertEqual(req['headers']['Idempotency-Key'],'mail:1')
+            self.assertEqual(req['json']['to'],['owner@example.test'])
+            self.assertNotIn('test-key',str(req['json']))
+
+    def test_mock_agent_login(self):
+        import pyotp
+        from unittest.mock import patch
+        secret=pyotp.random_base32()
+        with patch.object(app,'DEMO',False),patch.object(app,'AGENT','agent@example.test'),patch.dict(os.environ,GOOGLE_CLIENT_ID='test',TOTP_SECRET=secret),patch('google.oauth2.id_token.verify_oauth2_token') as verify:
+            verify.return_value=dict(email_verified=False,email='agent@example.test')
+            self.post('login',403,credential='test')
+            verify.return_value['email_verified']=True
+            self.post('login',403,credential='test')
+            otp=pyotp.TOTP(secret).now()
+            self.assertTrue(self.post('login',credential='test',otp=otp)['agent'])
+            self.assertFalse(self.post('login',role='logout')['agent'])
+            self.post('login',403,credential='test',otp=otp)
