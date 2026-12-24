@@ -153,6 +153,10 @@ def state(r:Request,response:Response):
             w['directoryVersion']=4
             write(run,space(s),w)
         result=view(s,w)
+        if not DEMO and r.cookies.get('sid'):
+            challenge=read(run,'challenge:'+r.cookies['sid'])
+            if challenge:
+                result['verifyMs']=max(0,min(180000,int((challenge['until']-time.time())*1000)))
         if s.get('agent'):
             result['health'].update(flights=flights.connected(),flightCalls=read(run,'flight-meter:'+day()[:7]) or 0,
                                     flightLimit=os.getenv('FLIGHT_MONTHLY_CALLS','0'))
@@ -664,7 +668,7 @@ def callback(r:Request,state:str,code:str):
 def verify(r:Request,response:Response,data:dict):
     with database() as run:
         challenge=read(run,'challenge:'+r.cookies.get('sid',''))
-        check(challenge and challenge['until']>time.time())
+        check(challenge and challenge['until']>time.time(),'Sign-in expired. Restart Google sign-in.')
     return login(r,response,dict(credential=challenge['token'],otp=data.get('otp')))
 
 

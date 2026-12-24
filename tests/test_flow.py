@@ -870,3 +870,19 @@ class Workflow(unittest.TestCase):
             self.assertTrue(self.post('login',credential='test',otp=otp)['agent'])
             self.assertFalse(self.post('login',role='logout')['agent'])
             self.post('login',403,credential='test',otp=otp)
+
+    def test_verify_deadline(self):
+        import store,time
+        from unittest.mock import patch
+        with patch.object(app,'DEMO',False):
+            key='challenge:'+self.c.cookies.get('sid')
+            with store.database() as run:
+                store.write(run,key,dict(until=time.time()+135,token='private-fixture'))
+            state=self.get()
+            self.assertTrue(130000<state['verifyMs']<=135000)
+            self.assertNotIn('private-fixture',str(state))
+            self.assertLessEqual(self.get()['verifyMs'],state['verifyMs'])
+            with store.database() as run:
+                store.write(run,key,dict(until=time.time()-1,token='private-fixture'))
+            self.assertEqual(self.get()['verifyMs'],0)
+            self.assertIn('expired',self.post('verify',403,otp='111111')['detail'])

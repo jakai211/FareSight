@@ -620,7 +620,51 @@ function pollReport(id){
    }catch{notify('Refresh to check the research status.')}
  },4500)
 }
+let verifyTick,verifyDeadline=0
+function verification(){
+ main.innerHTML=`<div class="verifyStage"><section class="verifyCard" aria-labelledby="verifyTitle">
+ <div class="verifyView" aria-hidden="true"></div>
+ <div class="verifyBody"><div class="verifyTag"><img width="28" height="28" src="/icon.svg" alt=""> Advisor access</div>
+ <h1 id="verifyTitle">Verify your sign-in</h1>
+ <form data-op="verify">
+ <p id="otpHelp">Open your authenticator app and enter the six digits shown for FareSight.</p>
+ <div class="row"><label for="otp">Authenticator code</label><span class="verifyTime" role="timer" aria-label="Sign-in time remaining"></span></div>
+ <input id="otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" aria-describedby="otpHelp otpError" placeholder="000000" required>
+ <p id="otpError" role="alert"></p>
+ <button class="primary">Verify &amp; continue ${icon('arrow')}</button>
+ <small>The timer is for signing in. Your code refreshes separately.</small>
+ </form>
+ <div id="expired" role="status"></div>
+ <a class="restartLogin" href="/api/google">Restart Google sign-in</a>
+ </div></section></div>`
+ const f=$('[data-op=verify]'),input=$('#otp')
+ input.addEventListener('input',()=>{
+   input.value=input.value.replace(/\D/g,'').slice(0,6)
+   $('#otpError').textContent=''
+   input.removeAttribute('aria-invalid')
+ })
+ function tick(){
+   const seconds=Math.max(0,Math.ceil((verifyDeadline-Date.now())/1000))
+   if(!seconds){
+     clearInterval(verifyTick)
+     const focused=f.contains(document.activeElement)
+     f.remove()
+     $('#verifyTitle').textContent='Sign-in expired'
+     $('#expired').textContent='The three-minute window has closed. Sign in again to get a fresh timer.'
+     $('.restartLogin').classList.add('primary')
+     if(focused)$('.restartLogin').focus()
+     return
+   }
+   const timer=$('.verifyTime')
+   timer.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+   timer.classList.toggle('ending',seconds<=30)
+ }
+ verifyTick=setInterval(tick,250)
+ tick()
+}
+
 function render(){
+ clearInterval(verifyTick)
  clearTimeout(reportTimer)
   state.templates??=[]
   state.promotions??=[]
@@ -644,7 +688,7 @@ function render(){
       ${form('extras',area('extras','Customize meals, activities and transfers',draft.brief.extras),'Update package')}
       ${state.settings.sharing?btn('Share this idea','share','soft',item.title):''}</div>`
   }else if(page==='trips')main.innerHTML=workspace()
-  else if(page==='verify')main.innerHTML=panel('Verify agent login',form('verify',field('otp','Authenticator code','text','',true),'Verify'))
+  else if(page==='verify')verification()
   else main.innerHTML=home()
   if(page!=='plan'&&page!=='verify'&&(!state.agent||page==='detail')&&(openChat||draft.history.length||page==='detail'||draft.results)){
     aside.innerHTML=openChat?`<section class="panel thread">${conversation()}</section>`:btn(icon('chat')+' Planner','float','primary')
@@ -1711,7 +1755,22 @@ async function submit(f){
     const result=await api('assistant',values)
     return dialog(result.generated?'Assistant response':'Workspace summary','<p>'+esc(result.text)+'</p>')
   }
-  if(op==='verify'){state=await api('verify',values);return go('trips')}
+  if(op==='verify'){
+    try{
+      state=await api('verify',values)
+      verifyDeadline=0
+      clearInterval(verifyTick)
+      return go('trips')
+    }catch(err){
+      if(!f.isConnected)return
+      if(err.message.includes('Sign-in expired')){verifyDeadline=0;return render()}
+      const input=f.elements.otp
+      input.setAttribute('aria-invalid','true')
+      $('#otpError').textContent=err.message==='Agent verification required'?'Check the latest code in your authenticator and try again.':err.message
+      input.select()
+      return
+    }
+  }
   if(op==='supplierExtract'){
     const result=await api('extract',data)
     return dialog('Review supplier quote',form('pasteOffer',area('capture','Review and remove private details',result.excerpt,true)+empty('Check taxes and transfers. A labeled total takes precedence over its components.'),'Fill comparison fields'))
@@ -1852,6 +1911,7 @@ for(const k of ['size','motion'])document.body.classList.toggle(k,localStorage[k
 document.body.classList.toggle('dark',localStorage.dark==='true')
 try{
   state=await api('state')
+  verifyDeadline=Date.now()+(state.verifyMs||0)
   render()
   const idea=new URLSearchParams(location.search).get('idea')
   const match=state.library.find(o=>o.title===idea)

@@ -156,6 +156,32 @@ def run(browser,width):
     page.close()
 
 
+def verify_screen(browser,width):
+    page=browser.new_page(viewport=dict(width=width,height=850),service_workers='block')
+    page.set_default_timeout(5000)
+    page.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://127.0.0.1:8477/') else r.abort())
+    def state(route):
+        res=route.fetch()
+        route.fulfill(response=res,json=dict(res.json(),verifyMs=126000))
+    page.route('**/api/state',state)
+    page.route('**/api/verify',lambda r:r.fulfill(status=403,json=dict(detail='Agent verification required')))
+    page.clock.install()
+    page.goto('http://127.0.0.1:8477/#verify')
+    expect(page.get_by_role('timer')).to_have_text(re.compile('2:0[0-6]'))
+    assert page.locator('.verifyCard').bounding_box()['width']<=810
+    assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
+    code=page.get_by_label('Authenticator code',exact=True)
+    code.fill('012 345')
+    expect(code).to_have_value('012345')
+    page.get_by_role('button',name='Verify & continue').click()
+    expect(page.locator('#otpError')).to_contain_text('latest code')
+    page.clock.fast_forward(127000)
+    expect(page.get_by_role('heading',name='Sign-in expired')).to_be_visible()
+    expect(code).to_have_count(0)
+    expect(page.get_by_role('link',name='Restart Google sign-in')).to_have_attribute('href','/api/google')
+    page.close()
+
+
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as folder:
         env=dict(os.environ,MODE='demo',DATA_DIR=folder,DATABASE_URL='',ORIGIN='',MODEL_URL='',RESEARCH_CONTACT='',SERPAPI_KEY='')
@@ -171,6 +197,7 @@ if __name__=='__main__':
                 browser=p.chromium.launch()
                 for width in [1366,390]:
                     run(browser,width)
+                    verify_screen(browser,width)
                 browser.close()
         finally:
             server.terminate()

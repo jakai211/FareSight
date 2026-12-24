@@ -434,3 +434,22 @@ img.photo{display:block;width:100%;object-fit:cover}
 .gallery figcaption{font-size:.9rem;padding:.35rem}
 .missingPhoto{display:grid;place-items:center;background:var(--panel);color:inherit}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Advisor sign-in */
+.verifyStage{min-height:calc(100svh - 80px);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:clamp(16px,5vw,70px);background:radial-gradient(ellipse at top left,var(--pale),transparent 75%)}
+.verifyCard{display:grid;grid-template-columns:40% minmax(0,1fr);width:min(100%,810px);min-width:0;border-radius:26px;overflow:hidden;background:var(--paper);box-shadow:0 22px 65px #042e341a;border:1px solid var(--line)}
+.verifyView{background:linear-gradient(0deg,#002f4240,transparent),url('/coast.webp') 61% center/cover}
+.verifyBody{padding:clamp(24px,4vw,48px);min-width:0}
+.verifyTag{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.13em;margin-bottom:24px}
+.verifyBody h1{font-size:clamp(32px,4vw,41px);margin-bottom:12px}
+.verifyBody p,.verifyBody small,#expired{color:var(--sub);line-height:1.55}
+.verifyBody .row{margin:24px 0 8px;flex-wrap:wrap}
+.verifyTime{font:600 15px ui-monospace,monospace;background:var(--pale);border-radius:20px;padding:6px 12px}
+.verifyTime.ending{background:#fff0cf;color:#814609}
+#otp{font:500 26px ui-monospace,monospace;letter-spacing:.34em;padding:15px 0 15px .34em;margin:0;text-align:center;width:100%;border-radius:14px}
+#otpError:not(:empty){color:#aa3327;margin:10px 0}
+.dark #otpError:not(:empty){color:#ffb8a7}
+.verifyBody .primary{width:100%;min-height:49px}
+.verifyBody small{display:block;text-align:center;margin-top:14px}
+.restartLogin{display:block;text-align:center;font-size:14px;font-weight:600;margin-top:20px;text-underline-offset:4px}
+@media(max-width:720px){.verifyStage{min-height:calc(100svh - 66px)}.verifyCard{max-width:440px;grid-template-columns:minmax(0,1fr)}.verifyView{height:clamp(86px,16svh,140px);background-position:center 53%}.verifyTag{margin-bottom:14px}}
