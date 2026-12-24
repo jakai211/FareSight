@@ -55,7 +55,15 @@ assert(!main.innerHTML.includes('Private research'))
 Object.assign(state,{agent:true,suppliers:[],ledger:[],allSlots:[],slots:[],alerts:[],knowledge:[]})
 render()
 assert(main.innerHTML.includes('Private research'))
+Object.assign(state,{owner:true,team:[{email:'a@example.test',active:true}],teamLog:[]})
+render()
+assert(main.innerHTML.includes('Assigned advisor'))
 active=''
+tab='Advisors'
+render()
+assert(main.innerHTML.includes('Reset authenticator'))
+assert(main.innerHTML.includes('a@example.test'))
+assert.equal((gallery({title:'Example',photos:['one','two']}).match(/<img/g)||[]).length,2)
 for(const key of ['Overview','Calendar','Inquiries','Finances','Settings','Knowledge','Suppliers','Templates','Status']){
  tab=key
  render()

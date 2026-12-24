@@ -1,6 +1,7 @@
 """Conservative destination boundaries for combined air and hotel searches."""
 import httpx
 import atlas
+from pathlib import Path
 from math import radians,cos,sin,asin,sqrt
 from conditions import POINTS,NEAR
 from flights import ARRIVALS, AREAS
@@ -39,11 +40,36 @@ ALIASES={**NEAR,'Union, NJ 07088':'Newark','Union NJ 07088':'Newark','Union New 
          'Las Vegas':'Las Vegas Strip','Chicago':'Chicago Loop','Los Angeles':'LAX','Honolulu':'Waikiki',
          'Cancun':'Cancún','Miami':'Miami Beach','Washington':'Washington DC','Palm Beach, Florida':'West Palm Beach'}
 KNOWN=set(','.join(CODES.values()).split(','))|{a for codes in AREAS.values() for a in codes}
+# Scheduled passenger airports from OurAirports. Keep explicit metro mappings first.
+AIRPORTS={}
+BY_CITY={}
+with Path(__file__).with_name('airports.tsv').open(encoding='utf8') as file:
+    for line in file:
+        code,city,region,lat,lon=line.rstrip().split('\t')
+        item=dict(city=city,country=region[:2],lat=float(lat),lon=float(lon),codes=[code],
+                  label=f'{city}, {region} · {code}',id='iata:'+code)
+        AIRPORTS[code]=item
+        BY_CITY.setdefault(atlas.norm(city),[]).append(item)
+KNOWN.update(AIRPORTS)
+
+def airport_matches(query):
+    key=atlas.norm(query)
+    if not 2<=len(key)<=60:return []
+    exact=AIRPORTS.get(query.upper())
+    rows=[entry for name,group in BY_CITY.items() if name.startswith(key) for entry in group]
+    return (([exact] if exact else [])+sorted(rows,key=lambda x:len(x['city'])))[:5]
+
 def resolve(area):
     key=area.casefold().strip()
     if key in ('palm beach, aruba','aruba'): key='palm beach'
     name=next((a for a in [*CENTERS,*ALIASES] if a.casefold()==key),None)
-    if not name:return atlas.resolve(area)
+    if not name:
+        if key.upper() in AIRPORTS:return AIRPORTS[key.upper()]
+        if ' · ' in area:
+            item=AIRPORTS.get(area.split(' · ')[-1].upper())
+            if item and key==item['label'].casefold():return item
+        cities=BY_CITY.get(atlas.norm(area),[])
+        return atlas.resolve(area) or (cities[0] if len(cities)==1 else None)
     city=ALIASES.get(name,name)
     lat,lon=CENTERS[city]
     return dict(city=city,country=REGIONS[city],lat=lat,lon=lon,codes=CODES[city].split(','))
@@ -67,6 +93,7 @@ def autocomplete(query):
     from store import database,read,write
     local=atlas.lookup(query)
     if local:return local
+    if query.upper() in AIRPORTS:return [AIRPORTS[query.upper()]]
     secret=os.getenv('GEOAPIFY_KEY')
     if not secret or not re.fullmatch(r"[^\W\d_][^\d@/?:]{2,58}",query):return []
     try:

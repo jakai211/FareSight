@@ -86,6 +86,18 @@ def insights(body):
     return out
 
 
+def thumbnails(item):
+    images=item.get('images')
+    urls=[]
+    if isinstance(images,list):
+        for image in images[:12]:
+            url=image.get('thumbnail') if isinstance(image,dict) else None
+            if (isinstance(url,str) and re.fullmatch(r'https://lh[3-6]\.googleusercontent\.com/[a-zA-Z0-9_.=/-]{1,900}',url)
+                and url not in urls):
+                urls.append(url)
+    return urls[:4]
+
+
 def hotel_rows(body,center):
     rows=[]
     for item in body.get('properties') or []:
@@ -100,7 +112,7 @@ def hotel_rows(body,center):
         if price(total):
             amenities=item.get('amenities')
             features=[x.lower() for x in amenities if isinstance(x,str)] if isinstance(amenities,list) else []
-            rows.append(dict(features=sorted(set(features)&{'beachfront','all inclusive','all-inclusive','adults only','kid-friendly'}),title=text(item['name']),total=total,taxes=inclusive,token=item.get('property_token') if isinstance(item.get('property_token'),str) else None,
+            rows.append(dict(photos=thumbnails(item),features=sorted(set(features)&{'beachfront','all inclusive','all-inclusive','adults only','kid-friendly'}),title=text(item['name']),total=total,taxes=inclusive,token=item.get('property_token') if isinstance(item.get('property_token'),str) else None,
                         rating=item.get('overall_rating') if price(item.get('overall_rating')) else None))
     return sorted({(r['title'],r['total'],r['taxes'],r['token']):r for r in rows}.values(),key=lambda x:x['total'])[:12]
 
@@ -172,7 +184,7 @@ def search(b,data,disabled,fresh=False):
     center=geo.resolve(area)
     if end<=start or b.get('group')=='yes':
         raise HTTPException(422,'Check dates or request an advisor occupancy review.')
-    if air and not set((origin+','+arrival).split(','))<=geo.KNOWN and any(c not in geo.KNOWN and not geo.atlas.airport(c) for c in (origin+','+arrival).split(',')):
+    if air and any(c not in geo.KNOWN and not geo.atlas.airport(c) for c in (origin+','+arrival).split(',')):
         raise HTTPException(422,'Unsupported airport. Confirm with the advisor.')
     if stay and (not center or (air and not set(arrival.split(','))<=set(center['codes']))):
         raise HTTPException(422,'Hotel area and arrival airports must match a supported region.')
@@ -196,7 +208,7 @@ def search(b,data,disabled,fresh=False):
         looked_up={}
         parts=[]
         for group in groups:
-            params=dict(engine='google_hotels',q=area+', '+('Aruba' if center['country']=='AW' else center['country']),check_in_date=str(start),check_out_date=str(end),
+            params=dict(engine='google_hotels',q=(center['city'] if center.get('id') else area)+', '+('Aruba' if center['country']=='AW' else center['country']),check_in_date=str(start),check_out_date=str(end),
                         adults=group['adults'],children=len(group['ages']))
             if group['ages']:
                 params['children_ages']=','.join(str(max(a,1)) for a in group['ages'])
@@ -357,8 +369,9 @@ def estimates(b,offers,disabled):
             known.add(key)
     estimates={}
     for item in picks:
-        matches=[h for h in s['stay'].get('rows',[]) if h['taxes'] and normalized(h['title'])==normalized(item['title'])]
+        matches=[h for h in s['stay'].get('rows',[]) if h['taxes'] and normalized(h['title']) and normalized(h['title'])==normalized(item['title'])]
         if not matches:continue
+        item['photos']=min(matches,key=lambda h:h['total']).get('photos',[])
         amount=round(min(h['total'] for h in matches)+min(f['total'] for f in flights),2)
         over=bool(b.get('budget') and amount>float(b['budget']))
         if over and (b.get('strict')=='Strict' or amount>float(b['budget'])+float(b.get('margin') or 500)):

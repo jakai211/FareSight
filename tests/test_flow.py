@@ -993,3 +993,39 @@ class Workflow(unittest.TestCase):
             aruba=dict(BRIEF,party='2',ages='Adults only',destination='Aruba',required='Adults only, Beachfront, All inclusive')
             self.assertIn('Riu Palace Antillas',str(self.post('options',brief=aruba)))
             self.assertIn('Aventura Hotel',str(self.post('options',brief=dict(BRIEF,destination='Orlando',style='Hotel'))))
+
+    def test_airports_index(self):
+        import geography,flights
+        self.assertGreater(len(geography.AIRPORTS),3900)
+        self.assertEqual(flights.airports('TLL'),['TLL'])
+        self.assertEqual(flights.airports('Tallinn'),['TLL'])
+        self.assertEqual(geography.resolve('UVF')['country'],'LC')
+        self.assertTrue(any(o['codes']==['TLL'] for o in self.post('places',field='origin',query='Tallin')))
+        self.assertFalse(geography.resolve('AtlantisDoesNotExist'))
+
+    def test_image_allowlist(self):
+        import market
+        url='https://lh3.googleusercontent.com/p/abc=w200'
+        bad=[None,{},42,dict(thumbnail=url+'?secret'),dict(thumbnail=url.replace('.com/','.com.example/')),dict(thumbnail='http://localhost/')]
+        self.assertEqual(market.thumbnails(dict(images=bad)),[])
+        self.assertEqual(market.thumbnails(dict(images=bad+[dict(thumbnail=url)]*2)),[url])
+
+    def test_live_fare_without_model_costs(self):
+        from unittest.mock import patch
+        import flights,store
+        with patch.object(flights,'connected',return_value=True),patch.object(flights,'explore',return_value=[['MCO',250,0]]):
+            results=flights.choices(dict(BRIEF,budget='1500'),store.fresh()['knowledge'],[])
+            self.assertTrue(results['items'])
+            self.assertEqual(results['items'][0]['parts'],dict(Airfare=1000))
+            self.assertNotIn('Airfare',str(flights.public(results)))
+
+    def test_flight_led_new_destination(self):
+        from unittest.mock import patch
+        import flights
+        with patch.object(flights,'connected',return_value=True),patch.object(flights,'explore',return_value=[['TLL',250,0]]):
+            b=dict(BRIEF,budget='1200',style='Hotel')
+            r=flights.choices(b,[],[])
+            self.assertEqual(r['items'][0]['destination'],'Tallinn, EE')
+            self.assertTrue(r['items'][0]['airportSearch'])
+            self.assertFalse(flights.choices(dict(b,budget='999'),[],[])['items'])
+            self.assertFalse(flights.choices(b,[],['Hotel'])['items'])

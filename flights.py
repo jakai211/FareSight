@@ -82,15 +82,17 @@ def explore(code,b):
             currency='USD',gl='us',hl='en',api_key=os.environ['SERPAPI_KEY']),timeout=7,follow_redirects=False)
         result.raise_for_status()
         body=result.json()
-        if not isinstance(body.get('destinations'),list):
+        from geography import AIRPORTS
+        if body.get('search_parameters',{}).get('currency','USD')!='USD' or not isinstance(body.get('destinations'),list):
             return None
         rows=[]
         for item in body['destinations']:
+            if not isinstance(item,dict) or item.get('currency','USD')!='USD':continue
             if item.get('start_date')!=b['start'] or item.get('end_date')!=b['end']:
                 continue
             arrival=(item.get('destination_airport') or {}).get('code')
             price=item.get('flight_price')
-            if arrival in ARRIVALS and type(price) in (float,int) and 0<price<100000:
+            if isinstance(arrival,str) and (arrival in ARRIVALS or arrival in AIRPORTS) and type(price) in (float,int) and 0<price<100000:
                 rows.append([arrival,price,item.get('number_of_stops')])
         with database() as run:
             write(run,key,dict(rows=rows,until=time.time()+1800))
@@ -122,8 +124,20 @@ def choices(b,library,disabled):
         else:
             continue
         for arrival,air,stops in rows:
-            dest=ARRIVALS[arrival]
+            dest=ARRIVALS.get(arrival)
+            if 'Nonstop' in b.get('required','') and stops!=0:continue
             if code==arrival or arrival in origin:
+                continue
+            if not dest and real:
+                from geography import AIRPORTS
+                place=AIRPORTS.get(arrival)
+                fare=round(air*int(b['party']),2)
+                if (not place or fare>=float(b['budget']) or 'Hotel' in disabled or
+                        b['style'].lower() not in ('','flexible','hotel','resort') or
+                        arrival in b.get('location',{}).get('codes',[])):continue
+                options.append(dict(origin=code,arrival=arrival,destination=place['city']+', '+place['country'],
+                    title='Check nearby stays',style=b['style'].lower() or 'flexible',tags=[],stops=stops,
+                    parts={'Airfare':fare},airOnly=True,airportSearch=True))
                 continue
             for o in library:
                 if not o.get('directory') or o['destination']!=dest:
@@ -139,12 +153,12 @@ def choices(b,library,disabled):
                     continue
                 if ('couples' in o['tags'] and (not adults or b['party']!='2')) or (arrival=='JTR' and not adults):
                     continue
-                parts=breakdown(o,b,air)
+                parts={'Airfare':round(air*int(b['party']),2)} if real else breakdown(o,b,air)
                 match=target in (dest.lower(),o['area'].lower())
-                if not parts or (not match and sum(parts.values())>float(b['budget'])):
+                if not parts or (not match and (sum(parts.values())>float(b['budget']) or real and parts['Airfare']>=float(b['budget']))):
                     continue
                 (requested if match else options).append(dict(origin=code,arrival=arrival,destination=dest,title=o['title'],style=o['style'],
-                                    tags=o['tags'],stops=stops,parts=parts))
+                                    tags=o['tags'],stops=stops,parts=parts,airOnly=real))
     options.sort(key=lambda x:(x['parts']['Airfare'],sum(x['parts'].values())))
     requested.sort(key=lambda x:(x['parts']['Airfare'],sum(x['parts'].values())))
     return dict(mode=mode,items=options,requested=requested,airports=origin,partial=partial)

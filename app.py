@@ -83,7 +83,7 @@ async def guard(request,forward):
     response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
         'Permissions-Policy':'camera=(), microphone=(), geolocation=()',
         'Cache-Control':'no-store' if request.url.path.startswith('/api') else 'no-cache',
-        'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"})
+        'Content-Security-Policy':"default-src 'self'; img-src 'self' https://lh3.googleusercontent.com https://lh4.googleusercontent.com https://lh5.googleusercontent.com https://lh6.googleusercontent.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"})
     return response
 
 
@@ -146,7 +146,7 @@ def view(s,w,run=None):
     w=scoped(s,w)
     email=s.get('email','')
     import geography
-    result=dict(atlas=atlas.PATH.is_file(),geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
+    result=dict(airportIndex=len(geography.AIRPORTS),atlas=atlas.PATH.is_file(),geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
                 favorites=w['favorites'].get(email,[]),ai=any(enabled(k) for k in ('','BACKUP_')),
                 library=[visible(e) for e in public_records(w)],
@@ -220,9 +220,9 @@ def state(r:Request,response:Response):
 @app.post('/api/code')
 def code(r:Request,data:dict):
     with database() as run:
-        session(run,r)
+        s=session(run,r)
         email=str(data.get('email','')).strip().lower()
-        check(email not in read(run,space(session(run,r))).get('team',{}),'Use Google sign-in')
+        if email in read(run,space(s)).get('team',{}):return {'ok':True}
         request_verification(run,email,AGENT)
     return {'ok':True}
 
@@ -346,7 +346,10 @@ def places(r:Request,data:dict):
     import geography
     with database() as run:
         s=session(run,r)
-    results=geography.autocomplete(str(data.get('query','')).strip()[:60])
+    query=str(data.get('query','')).strip()[:60]
+    air=geography.airport_matches(query) if data.get('field') in ('origin','destination') else []
+    results=air if air and data.get('field')=='origin' else (geography.autocomplete(query)+air)[:6]
+    results=list({o['label']:o for o in results}.values())
     if results:
         with database() as run:
             key='places:'+r.cookies['sid']
@@ -365,11 +368,22 @@ def planner_input(r,data,run=None):
         for field in ('origin','destination'):
             if entry['label']==b[field]:
                 b[field+'Location']=entry
-                if field=='destination' and entry.get('id','').isdigit():
+                if field=='destination' and str(entry.get('id','')).startswith('iata:'):
+                    import geography
+                    match=geography.resolve(entry['city'])
+                    if match and entry['country']==match['country'] and entry['codes'][0] in match['codes']:
+                        b[field]=entry['city']
+                        b['location']=match
+                    else:
+                        b[field]=entry['codes'][0]
+                        b['location']=entry
+                    continue
+                if field=='destination' and str(entry.get('id','')).isdigit():
                     b['location']=entry
                     continue
                 if entry['codes']:
                     b[field]=entry['codes'][0] if field=='origin' else ('Aruba' if entry['country']=='AW' else entry['city'])
+    b['departureAirports']=flights.airports(b['origin'])
     return b
 
 
@@ -393,6 +407,8 @@ def options(r:Request,data:dict):
             unique[key].pop('total',None)
         else:
             unique[key]=visible(item,s.get('agent',False))
+            if w['settings'].get('propertyPhotos') and item.get('photos'):
+                unique[key]['photos']=item['photos']
     for item in list(unique.values()):
         name=item['title']
         if name in rates:
@@ -527,7 +543,7 @@ def command(r:Request,data:dict):
                 w.setdefault('promotions',[]).append(fields('title','until','eligibility'))
             if op=='settings':
                 w['settings']=dict(**fields('kicker','intro','featured','cover','promo','until'),
-                    disabled=[k for k in CATEGORIES if data.get('hide'+k)],brand=field('brand',45) or 'FareSight',**{k:bool(data.get(k)) for k in ('appointments','sharing','reviews','uploads','autoRates','explain')})
+                    disabled=[k for k in CATEGORIES if data.get('hide'+k)],brand=field('brand',45) or 'FareSight',**{k:bool(data.get(k)) for k in ('appointments','sharing','reviews','uploads','autoRates','explain','propertyPhotos')})
             if op=='supplier':
                 check(not field('url') or urlparse(field('url')).scheme=='https','Use an HTTPS link',422)
                 w['suppliers'].append(fields('title','url','notes'))

@@ -3,7 +3,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr poppler-utils util-linux && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home faresight && mkdir /store && chown faresight /store
-COPY *.py ./
+COPY *.py airports.tsv ./
 COPY infra/check_release.py /app/check_release.py
 COPY web/ web/
 ENV DATA_DIR=/store PYTHONDONTWRITEBYTECODE=1
