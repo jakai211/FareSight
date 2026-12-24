@@ -53,6 +53,11 @@ def suggest(result,t):
 
 
 def offsets(b):
+    if b.get('dateMode')=='Choose a month':
+        start=date.fromisoformat(b['start'])
+        return [n for n in range(0,29,7) if (start+timedelta(days=n)).month==start.month]
+    if b.get('dateMode') in ('Flexible departure','Flexible return'):
+        return [0]+[n for n in (-1,1) if date.fromisoformat(b['start'])+timedelta(days=n)>=date.today()]
     flex=b.get('flexibility','').strip().lower()
     if not re.search(r'flexible dates|dates flexible|any week|cheapest week|^\s*flexible$|[±]1|\+/-\s*1',flex) or re.search('fixed|not flexible|no changes',flex):
         return [0]

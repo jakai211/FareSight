@@ -8,6 +8,8 @@ services:
     ports: ["127.0.0.1:8111:8000"]
     environment:
       MODE: demo
+      GEOAPIFY_KEY: "${DEMO_GEOAPIFY_KEY:-}"
+      GEO_DAILY_CALLS: "${DEMO_GEO_DAILY_CALLS:-0}"
       RESEARCH_CONTACT: "${DEMO_RESEARCH_CONTACT:-}"
       SERPAPI_KEY: "${DEMO_SERPAPI_KEY:-}"
       FLIGHT_MONTHLY_CALLS: "${DEMO_FLIGHT_CALLS:-0}"

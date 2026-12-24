@@ -66,6 +66,7 @@ async def guard(request,forward):
         while bucket and bucket[0]<time.time()-60:
             bucket.popleft()
         cap=6 if request.url.path in ('/api/login','/api/code','/api/verify','/api/ask','/api/upload') else 80
+        if request.url.path=='/api/places':cap=20
         if request.url.path=='/api/options':cap=10
         if DEMO and request.url.path=='/api/ask':
             cap=30
@@ -98,7 +99,8 @@ def space(s):
 
 def view(s,w,run=None):
     email=s.get('email','')
-    result=dict(push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
+    import geography
+    result=dict(geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
                 favorites=w['favorites'].get(email,[]),ai=any(enabled(k) for k in ('','BACKUP_')),
                 library=[visible(e) for e in public_records(w)],
@@ -233,7 +235,15 @@ def brief_data(data):
     check(b['destination'].casefold()!='palm beach','Choose Palm Beach, Aruba or Palm Beach, Florida',422)
     if b['destination'].casefold()=='palm beach, aruba':b['destination']='Aruba'
     if b['destination'].casefold()=='palm beach, florida':b['destination']='Palm Beach, Florida'
+    for entry in geography.suggestions():
+        city=entry['city']
+        if b['destination'].casefold()==entry['label'].casefold() or b['destination'].upper() in entry['codes']:
+            b['destination']=city
+        if b['origin'].casefold()==entry['label'].casefold():
+            b['origin']=entry['codes'][0]
     center=geography.resolve(b['destination'])
+    if b['destination']=='Palm Beach':b['destination']='Aruba'
+    b['departureAirports']=flights.airports(b['origin'])
     if center:b['location']=center
     check(not b['margin'] or (b['margin'].isdigit() and len(b['margin'])<=5),'Check budget flexibility',422)
     if b['rooms']:
@@ -248,12 +258,41 @@ def brief_data(data):
     return b
 
 
+@app.post('/api/places')
+def places(r:Request,data:dict):
+    import geography
+    with database() as run:
+        s=session(run,r)
+    results=geography.autocomplete(str(data.get('query','')).strip())
+    if results:
+        with database() as run:
+            key='places:'+r.cookies['sid']
+            recent=(read(run,key) or {}).get('rows',[])
+            write(run,key,dict(rows=(results+recent)[:40],until=time.time()+1800))
+    return results
+
+
+def planner_input(r,data,run=None):
+    b=brief_data(data)
+    key='places:'+r.cookies.get('sid','')
+    if run:recent=read(run,key) or {}
+    else:
+        with database() as db:recent=read(db,key) or {}
+    for entry in recent.get('rows',[]):
+        for field in ('origin','destination'):
+            if entry['label']==b[field]:
+                b[field+'Location']=entry
+                if entry['codes']:
+                    b[field]=entry['codes'][0] if field=='origin' else ('Aruba' if entry['country']=='AW' else entry['city'])
+    return b
+
+
 @app.post('/api/options')
 def options(r:Request,data:dict):
     with database() as run:
         s=session(run,r)
         w=read(run,space(s))
-    b=brief_data(data)
+    b=planner_input(r,data)
     disabled=w['settings'].get('disabled',[])
     library=sources(b,disabled)+public_records(w)
     offers=candidates(library,b)
@@ -275,11 +314,12 @@ def options(r:Request,data:dict):
 
 @app.post('/api/routes')
 def routes(r:Request,data:dict):
-    b=brief_data(data)
+    b=planner_input(r,data)
     with database() as run:
         s=session(run,r)
         w=read(run,space(s))
-    alternatives=flights.choices(b,public_records(w),w['settings'].get('disabled',[]))
+    eligible=candidates(public_records(w),dict(b,destination='Anywhere')) if b.get('required') else public_records(w)
+    alternatives=flights.choices(b,eligible,w['settings'].get('disabled',[]))
     snapshot=uid()
     with database() as run:
         write(run,'routes:'+s['space'],dict(id=snapshot,brief=b,results=alternatives,until=time.time()+1800))
@@ -360,7 +400,7 @@ def command(r:Request,data:dict):
                 check(email==contact,'Use your account email',422)
             choices=data.get('choices',[])
             check(isinstance(choices,list) and 1<=len(choices)<=15,'Choose a trip',422)
-            t=inquiry(field('name',120),contact,brief_data(data),[str(x)[:200] for x in choices],field('phone',50),field('ref',50))
+            t=inquiry(field('name',120),contact,planner_input(r,data,run),[str(x)[:200] for x in choices],field('phone',50),field('ref',50))
             search=read(run,'routes:'+s['space']) if field('snapshot') else None
             if search and search['id']==field('snapshot') and search['until']>time.time() and all(
                     search['brief'][k]==t['brief'][k] for k in ('party','budget','ages','start','end','extras')):

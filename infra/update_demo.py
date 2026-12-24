@@ -86,6 +86,8 @@ def main():
     env['DEMO_SERPAPI_KEY']=current.get('SERPAPI_KEY','')
     env['DEMO_FLIGHT_CALLS']=current.get('FLIGHT_MONTHLY_CALLS','0')
     env['DEMO_RESEARCH_CONTACT']=current.get('RESEARCH_CONTACT','')
+    env["DEMO_GEOAPIFY_KEY"]=os.getenv("DEMO_GEOAPIFY_KEY",current.get("GEOAPIFY_KEY",""))
+    env["DEMO_GEO_DAILY_CALLS"]=os.getenv("DEMO_GEO_DAILY_CALLS",current.get("GEO_DAILY_CALLS","0"))
     previous=env.copy()
     if '--search' in sys.argv or '--flights' in sys.argv:
         configure(env)

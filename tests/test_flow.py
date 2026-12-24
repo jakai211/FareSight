@@ -720,3 +720,48 @@ class Workflow(unittest.TestCase):
             self.assertEqual(self.get()['email'],'a@example.test')
             self.assertFalse(self.get()['agent'])
             self.assertEqual(self.c.get(target).status_code,403)
+
+    def test_geo_quota_and_resolution(self):
+        from unittest.mock import patch
+        import geography
+        row=dict(city='Palm Beach',state='Noord',country='Aruba',country_code='aw',place_id='example',lat=12.57,lon=-70.04)
+        with patch.dict(os.environ,GEOAPIFY_KEY='fixture',GEO_DAILY_CALLS='1'),patch.object(geography.httpx,'get') as request:
+            request.return_value.json.return_value=dict(results=[None,{},row,dict(row,country='United States',country_code='us',state='Florida',lat=26.7,lon=-80)])
+            a,f=self.post('places',query='Palm')
+            self.assertEqual(a['codes'],['AUA'])
+            self.assertEqual(f['codes'],[])
+            self.assertTrue(self.post('options',brief=dict(BRIEF,destination=a['label'])))
+            self.assertFalse(self.post('options',brief=dict(BRIEF,destination=f['label'])))
+            self.assertFalse(self.post('places',query='Nassau'))
+            request.assert_called_once()
+
+    def test_date_windows(self):
+        from unittest.mock import patch
+        import market,research_plan
+        criteria=dict(origin='EWR',arrival='NAS',area='Nassau',scope='Flights + hotels',offset=1)
+        with patch.object(market,'connected',return_value=True),patch.object(market,'fetch',return_value={}):
+            for mode,fixed in [('Flexible return','start'),('Flexible departure','end')]:
+                r=market.search(dict(BRIEF,dateMode=mode),criteria,[])
+                self.assertEqual(r[fixed],BRIEF[fixed])
+                self.assertEqual((date.fromisoformat(r['end'])-date.fromisoformat(r['start'])).days,8 if fixed=='start' else 6)
+        self.assertEqual(research_plan.offsets(dict(dateMode='Choose a month',start='2031-02-01')),[0,7,14,21])
+
+    def test_bad_responses(self):
+        import market
+        from unittest.mock import patch
+        with patch.dict(os.environ,SERPAPI_KEY='fixture',FLIGHT_MONTHLY_CALLS='10'),patch.object(market.httpx,'get') as request:
+            for body in [None,[],dict(error='fixture'),dict(currency='EUR'),dict(properties=2)]:
+                request.return_value.json.return_value=body
+                self.assertIn('error',market.fetch(dict(engine='google_hotels'),fresh=True))
+            request.return_value.json.return_value={}
+            self.assertEqual(market.fetch(dict(engine='google_hotels'),fresh=True)['rows'],[])
+
+    def test_duplicate_price_guard(self):
+        import jobs,store
+        self.lead()
+        with store.database() as run:
+            key,raw=run("SELECT id,payload FROM records WHERE id LIKE 'workspace:%'").fetchone()
+            w=store.read(run,key)
+            for i in range(2):
+                jobs.alert(run,w,w['trips'][0],'Price drop')
+            self.assertEqual(sum(a['event']=='Price drop' for a in w['alerts']),1)

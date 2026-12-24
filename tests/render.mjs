@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
+if(!globalThis.navigator)globalThis.navigator={language:"en-US"}
 const dummy=()=>{}
 const main={},header={},aside={},modal={close:dummy,showModal:dummy}
 const dom={main,header,aside,dialog:modal,'#toast':{}}
@@ -15,6 +16,16 @@ const source=fs.readFileSync('web/site.js','utf8')
 const AsyncFunction=Object.getPrototypeOf(async()=>{}).constructor
 await new AsyncFunction('assert','sample',source+`
 assert(main.innerHTML.includes('Where to'))
+assert(art("Bahamas","resort","The Cove at Atlantis").includes("propertyPhoto"))
+assert(art("Aruba","resort","Unlisted").includes("destination photo"))
+const base={origin:"EWR",destination:"Aruba",start:"2031-01-01",end:"2031-01-08",party:"2"}
+retainDates(base,[{title:"Stay",estimate:{amount:3400}}])
+assert.equal(dateGraph(),"")
+retainDates({...base,start:"2031-01-02",end:"2031-01-09"},[{title:"Stay",estimate:{amount:3200}}])
+assert(dateGraph().includes("Lowest checked"))
+assert(dateGraph().includes("pickDates"))
+retainDates({...base,party:"4"},[])
+assert.equal(dateGraph(),"")
 draft.brief={destination:'Bahamas'}
 location.hash='#plan'
 render()

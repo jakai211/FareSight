@@ -152,8 +152,8 @@ def search(b,data,disabled,fresh=False):
         raise HTTPException(422,'Enter a city or hotel name only.')
     try:
         offset=int(data.get('offset',0))
-        start=date.fromisoformat(b['start'])+timedelta(days=offset)
-        end=date.fromisoformat(b['end'])+timedelta(days=offset)
+        start=date.fromisoformat(b['start'])+timedelta(days=0 if b.get('dateMode')=='Flexible return' else offset)
+        end=date.fromisoformat(b['end'])+timedelta(days=0 if b.get('dateMode')=='Flexible departure' else offset)
         party=int(b['party'])
         raw=str(data.get('ages',b['ages'])).strip().lower()
         if raw=='adults only':
@@ -162,7 +162,7 @@ def search(b,data,disabled,fresh=False):
             ages=list(map(int,re.findall(r'\d+',raw)))
         else:
             raise ValueError()
-        if abs(offset)>7 or start<date.today() or not 1<=party<=9 or len(ages)>=party or any(a>17 for a in ages):
+        if abs(offset)>(28 if b.get('dateMode')=='Choose a month' else 7) or start<date.today() or not 1<=party<=9 or len(ages)>=party or any(a>17 for a in ages):
             raise ValueError()
     except (ValueError,OverflowError,TypeError):
         raise HTTPException(422,'Check dates, party (1–9) and child ages (for example 7, 12 or Adults only).')
