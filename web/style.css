@@ -314,3 +314,71 @@ nav button:focus-visible{outline-offset:-3px}
 .marketResults{min-width:0}
 .marketResults .notice{margin:14px 0}
 @media(max-width:540px){.rateRow{flex-wrap:wrap}.rateRow strong{width:100%;padding-left:26px}}
+
+/* Advisor inquiry workspace */
+.dashboard:has(.deskBar){width:min(94%,1440px)}
+.deskBar{position:sticky;top:0;background:var(--bg);z-index:3;padding:10px 0 12px;margin-bottom:8px}
+.deskHeading,.deskNav,.rateDock,.fareFilters{display:flex;align-items:center;gap:12px}
+.deskHeading{padding:0 4px 10px;overflow-wrap:anywhere}
+.deskHeading strong{font:600 21px var(--font)}
+.deskBudget{margin-left:auto;text-align:right;flex-shrink:0}
+.deskNav{background:var(--paper);padding:5px;border:1px solid var(--line);border-radius:16px;overflow:auto;gap:3px}
+.deskNav button{white-space:nowrap;flex:1;border-radius:11px;padding:11px 13px}
+.deskNav button[aria-pressed=true]{background:var(--accent);color:white}
+.deskPane,.ratePane,.rateColumns>*{min-width:0}
+.deskPane :is(input,textarea,select,summary,button,.marketStatus){scroll-margin-top:175px}
+.deskPane summary{cursor:pointer}
+.deskPane .panel h2{margin-top:0}
+.deskPane .fields{margin-top:12px}
+.deskPane article{min-width:0}
+#desk-Quotes,#desk-Packages,#desk-Booking,#desk-Tracking,#desk-Brief,.rateColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px}
+.deskPane>*{min-width:0}
+#desk-Brief>.panel:first-child{grid-row:span 3}
+#desk-Brief .line b{text-transform:capitalize}
+#desk-Brief .notice{margin:0}
+#desk-Booking>.panel:last-child{grid-column:1/-1}
+.sourceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:14px;margin:12px 0}
+.sourceGrid article,.ratePane{background:var(--bg);border:1px solid var(--line);padding:16px;border-radius:16px}
+.sourceGrid article h3,.ratePane h3{margin:4px 0}
+.sourceGrid article p{font-size:15px;margin:10px 0}
+.researchSummary{border-left:3px solid var(--accent);padding-left:16px}
+.rateColumns>:only-child{grid-column:1/-1}
+.fareFilters{flex-wrap:wrap;margin:8px 0}
+.fareFilters select{flex:1;min-width:125px}
+.rateList{max-height:46dvh;overflow-y:auto;overscroll-behavior:contain;margin-top:12px;scrollbar-width:thin}
+.rateRow{cursor:pointer;border:1px solid transparent;border-bottom-color:var(--line);padding:13px 10px;border-radius:10px}
+.rateRow:hover,.rateRow:has(input:checked){border-color:var(--accent)}
+.rateRow em{display:block;color:#965019;font:600 12px/1.6 Arial,sans-serif}
+.dark .rateRow em{color:#f8c180}
+.rateDock{position:sticky;bottom:10px;z-index:2;justify-content:space-between;border-radius:16px;border:1px solid var(--line);background:var(--paper);box-shadow:0 5px 26px #00151924;padding:12px 18px;margin-bottom:16px}
+.rateDock button{flex-shrink:0}
+#rateTotal{font-size:15px;font-weight:600}
+@media(min-width:960px){[data-op=market].fields{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:850px){
+ #desk-Quotes,#desk-Packages,#desk-Booking,#desk-Tracking,#desk-Brief,.rateColumns{grid-template-columns:minmax(0,1fr);gap:0}
+ .ratePane{margin-bottom:12px}
+ .deskHeading strong{font-size:16px}
+ .deskHeading small{font-size:12px}
+ .deskHeading{gap:8px}
+ .deskHeading .soft{font-size:12px;padding:9px}
+ .deskNav button{font-size:13px}
+ .rateDock{display:block;bottom:0;padding:10px}
+ .rateDock button{width:100%;margin:6px 0 0}
+ #rateTotal{font-size:13px}
+ .rateList{max-height:42dvh}
+}
+@media(max-width:520px){
+ .deskHeading{display:grid;grid-template-columns:1fr auto}
+ .deskHeading>div:nth-child(2){grid-area:1/1/2/3}
+ .deskHeading .soft{margin:0;justify-self:start}
+ .deskBudget{display:flex;align-items:center;gap:8px}
+ .deskBar{padding:5px 0}
+ .deskNav{scrollbar-width:thin}
+ .deskPane .panel{padding:13px}
+ .ratePane{padding:10px}
+ .rateRow{gap:5px}
+}
+@media(max-height:540px){.deskBar,.rateDock{position:static}}
+
+#deskJump{display:none}
+@media(max-width:700px){.deskNav{display:none}#deskJump{display:block;background:var(--paper);font-weight:600}}

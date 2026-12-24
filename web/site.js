@@ -821,7 +821,7 @@ function searchPanel(t){
    select('offset','Shift both dates by days',['0','-1','1','-2','2','-3','3','-7','7'],String(prev.offset||0))+
    '<small class="wide">Use airport codes separated by commas. Confirm the proposed airports and hotel area before searching. One search per category. Matching results are reused for 30 minutes. No names or contact details.</small>',
    'Check live rates'):empty('Live rates are off. Configure SerpApi on the server. You can still compare supplier offers below.')
- return watchPanel(t)+group('Live flights & hotels',
+ return watchPanel(t)+panel('Live rate search',
   '<p>'+esc(t.brief.start)+' – '+esc(t.brief.end)+' · '+esc(t.brief.party)+' travelers</p>'+controls+
   '<p role="status" class="marketStatus"></p><div class="marketResults">'+searchResults(t)+'</div>')
 }
@@ -832,27 +832,62 @@ function searchResults(t){
  const older=history.slice(1).map(s=>group(esc(s.start+' · '+(s.arrival||s.area)+' · '+(s.air?.checked||s.stay?.checked||'Unavailable').slice(0,16)),rateRows(s,false))).join('')
  return rateRows(last,true)+watchControls(last)+(older?group('Previous searches · '+(history.length-1),older):'')
 }
+function nextDay(r){
+ return /^\d{4}-\d\d-\d\d/.test(r.land)&&r.land.slice(0,10)>r.depart.slice(0,10)
+}
+function rateTools(rows,air){
+ if(!rows.length)return ''
+ if(!air)return '<input type="search" aria-label="Filter hotels" placeholder="Find a hotel in these results" data-filter="hotel">'
+ const airports=[...new Set(rows.map(r=>r.origin))]
+ return '<div class="fareFilters"><select aria-label="Departure airport" data-filter="airport"><option value="">All airports</option>'+
+ airports.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select>'+
+ '<label class="check"><input type="checkbox" data-filter="direct">Nonstop</label>'+
+ '<label class="check"><input type="checkbox" data-filter="today">Same day</label></div>'
+}
+function filterRates(input){
+ const box=input.closest('.ratePane')
+ const read=k=>box.querySelector('[data-filter='+k+']')
+ const rows=trip().searches[0][box.dataset.type].rows
+ let first,visible=0
+ for(const radio of box.querySelectorAll('input[type=radio]')){
+   const r=rows[radio.value]
+   const hide=!!((read('airport')?.value&&r.origin!==read('airport').value)||
+     (read('direct')?.checked&&r.stops!==0)||(read('today')?.checked&&nextDay(r))||
+     (read('hotel')&&!r.title.toLowerCase().includes(read('hotel').value.toLowerCase().trim())))
+   radio.closest('label').hidden=hide
+   if(hide)radio.checked=false
+   else {first??=radio;visible++}
+ }
+ if(first&&!box.querySelector('input:checked[type=radio]'))first.checked=true
+ box.querySelector('.noRates').hidden=!!visible
+ updateRateTotal()
+}
+document.addEventListener('input',e=>{if(e.target.dataset.filter)filterRates(e.target)})
+
+
+let rateChoice={}
 function rateRows(s,current){
  const head='<h3>'+esc(s.start)+' – '+esc(s.end)+'</h3><p>'+esc([s.origin&&s.origin+' → '+s.arrival,s.area,s.party+' travelers',s.ages.length?'Child ages '+s.ages.join(', '):'Adults only'].filter(Boolean).join(' · '))+'</p>'
  const sections=['air','stay'].map(key=>{
    const res=s[key],air=key==='air'
    if(!res)return ''
    const label='<h3>'+(air?'Round-trip airfare':'Full stay')+'</h3>'
-   if(res.error)return label+empty(esc(res.error))
+   if(res.error)return '<div>'+label+empty(esc(res.error))+'</div>'
    const i=res.insights||{}
-   return label+'<small>Google '+(air?'Flights':'Hotels')+' via SerpApi · '+date(res.checked)+(res.cached?' · cached':'')+'</small>'+
+   return '<div class="ratePane" data-type="'+key+'">'+label+'<small>Google '+(air?'Flights':'Hotels')+' via SerpApi · '+date(res.checked)+(res.cached?' · cached':'')+'</small>'+
    (i.low?'<p>Lowest observed route price '+cash(i.low)+' on '+esc(i.day)+' · '+i.samples+' observations</p>':'')+
    (i.typical?'<p>Typical route range '+i.typical.map(cash).join(' – ')+'</p>':'')+
+   (current?rateTools(res.rows,air):'')+'<div class="rateList">'+
    (res.rows.length?res.rows.map((r,index)=>{
      const title=air?r.origin+' → '+r.arrival+' · '+r.title:r.title
-     const note=air?r.depart+' → '+r.land+' · '+r.stops+' stops':(r.taxes?'Includes reported taxes and fees':'Check taxes and fees')+(r.rating?' · '+r.rating+' stars from guests':'')
-     const content='<span><b>'+esc(title)+'</b><small>'+esc(note)+'</small></span><strong>'+cash(r.total)+'</strong>'
-     return current?'<label class="rateRow"><input type="radio" name="pick'+key+'" value="'+index+'" '+(index===0?'checked':'')+'>'+content+'</label>':'<div class="rateRow">'+content+'</div>'
-   }).join(''):empty('No matching totals returned. Check the area, dates or party.'))
+     const note=air?r.depart+' → '+r.land+' · '+(r.stops===0?'Nonstop':r.stops===1?'1 stop':r.stops+' stops'):(r.taxes?'Includes reported taxes and fees':'Check taxes and fees')+(r.rating?' · '+r.rating+' stars from guests':'')
+     const content='<span><b>'+esc(title)+'</b><small>'+esc(note)+'</small>'+(air&&nextDay(r)?'<em>Arrives next day or later</em>':'')+'</span><strong>'+cash(r.total)+'</strong>'
+     return current?'<label class="rateRow"><input type="radio" name="pick'+key+'" value="'+index+'" '+(index===(rateChoice.id===active?rateChoice[key]??0:0)?'checked':'')+'>'+content+'</label>':'<div class="rateRow">'+content+'</div>'
+   }).join(''):empty('No matching totals returned. Check the area, dates or party.'))+'</div><p class="noRates" hidden>No matches. Try changing the filters.</p></div>'
  }).join('')
  const both=s.air?.rows?.length&&s.stay?.rows?.length
- return head+sections+empty('Indicative USD rates. Recheck party pricing, return flight, baggage, room capacity and mandatory fees. Fares count ages 12+ as adults. No seats or rooms held.')+
-  (current&&both?'<div class="notice" id="rateTotal" aria-live="polite"></div>'+btn('Draft package from selection','combineRates','primary'):'')
+ return head+'<div class="rateColumns">'+sections+'</div>'+empty('Indicative USD rates. Recheck party pricing, return flight, baggage, room capacity and mandatory fees. Fares count ages 12+ as adults. No seats or rooms held.')+
+  (current&&both?'<div class="rateDock"><div id="rateTotal" aria-live="polite"></div>'+btn('Draft package from selection','combineRates','primary')+'</div>':'')
 }
 function ratePick(){
  const s=trip()?.searches?.[0]
@@ -861,10 +896,18 @@ function ratePick(){
  if(air&&stay)return {s,air,stay}
 }
 function updateRateTotal(){
+ if($('.marketResults'))rateChoice={id:active,air:Number($('[name=pickair]:checked')?.value||0),stay:Number($('[name=pickstay]:checked')?.value||0)}
  const pick=ratePick()
- if(!pick)return
+ const draftButton=$('[data-act=combineRates]')
+ if(draftButton)draftButton.disabled=!pick
+ const check=$('[data-op=autoRate] button.primary')
+ if(check)check.disabled=['air','stay'].some(k=>$('[name=pick'+k+']')&&!$('[name=pick'+k+']:checked'))
+ if(!pick){
+   if($('#rateTotal'))$('#rateTotal').textContent='Select both a flight and a stay to compare costs.'
+   return
+ }
  const total=pick.air.total+pick.stay.total,b=Number(trip().brief.budget)
- $('#rateTotal').textContent='Flights + stay '+cash(total)+(b?' · '+cash(Math.abs(b-total))+(total>b?' over budget':' left for all other expenses'):'')+'. Excludes extras.'
+ $('#rateTotal').textContent='Flights + stay '+cash(total)+(b?' · '+cash(Math.abs(b-total))+(total>b?' over budget':' left for all other expenses'):'')+'. Excludes extras.'+(nextDay(pick.air)?' Arrival is after check-in day. Verify the first night.':'')
 }
 function combineRates(){
  const pick=ratePick()
@@ -872,6 +915,7 @@ function combineRates(){
  const {s,air,stay}=pick
  const f=$('[data-op=package]')
  if(['supplier','evidence',...Object.keys(costLabels),'description','terms','benefits','valid'].some(k=>f.elements[k].value)&&!confirm('Replace the current package draft?'))return
+ switchDesk('Packages')
  f.reset()
  const values={origin:air.origin,departure:s.start,returnDate:s.end,air:air.total,stay:stay.total,
    supplier:stay.title,evidence:'Google Flights '+s.air.checked+' / Google Hotels '+s.stay.checked+' via SerpApi',
@@ -883,6 +927,7 @@ function combineRates(){
  f.elements.tax.focus()
 }
 document.addEventListener('change',event=>{
+ if(event.target.id==='deskJump')switchDesk(event.target.value)
  if(['pickair','pickstay'].includes(event.target.name))updateRateTotal()
 })
 
@@ -892,17 +937,19 @@ function advisor(t){
   const people=t.people||[]
   const allocated=people.reduce((sum,x)=>sum+Number(x.cost),0)
   const pending=people.reduce((sum,x)=>sum+Number(x.cost)-Number(x.settled),0)
-  return group('Private research · '+esc(t.research),
+  const research=group('Private research · '+esc(t.research),
     btn('Refresh','refresh','soft')+btn('Restart','restart','soft')+btn('Stop','stop','soft')+
-    `<p>${esc(t.report.summary)}</p>`+(t.report.weather?'<p>'+esc(t.report.weather)+'</p><small>Adapted from <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>':'')+(t.report.sources||[]).map(x=>`<p>${esc(x.title)} · ${esc(x.notes)} · ${source(x.source)} · ${date(x.checked)}</p>`).join(''),true)+
-    (t.brief.contact?`<p class="notice">Pricing by ${esc(t.brief.contact.toLowerCase())} · ${esc(t.brief.contact==='Phone'?t.phone:t.email)}</p>`:'')+
-    searchPanel(t)+recommendation(t)+routeCosts(t)+costCards(t)+
+    `<p class="researchSummary">${esc(t.report.summary)}</p>`+(t.report.weather?'<p>'+esc(t.report.weather)+'</p><small>Adapted from <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener">MET Norway</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>':'')+researchCards(t),true)
+  const contact=t.brief.contact?`<p class="notice">Pricing by ${esc(t.brief.contact.toLowerCase())} · ${esc(t.brief.contact==='Phone'?t.phone:t.email)}</p>`:''
+  const suggestions=recommendation(t)
+  const comparison=routeCosts(t)+costCards(t)
+  const packages=
     packageTool(t)+group('Compare supplier offers',offerDelta(t)+comparisonTable(t)+btn('Review captured text','pasteOffer','soft')+rows([...t.offers].sort((a,b)=>net(a)-net(b)),o=>`<article><h3>${esc(o.supplier)} · ${cash(net(o))}</h3><p>${esc(o.description)} · Fees ${cash(o.fees)}<br>${esc(o.departure)} · ${esc(o.origin)} · Ground ${cash(o.transfer||0)} · Credit ${cash(o.credit||0)} ${esc(o.loyalty)}<br>${esc(o.benefits)}<br>${esc(o.terms)}</p>${offerActions(o,t)}</article>`)+
       form('offer','<label>Supplier<input name="supplier" required list="companies"><datalist id="companies">'+state.suppliers.map(o=>`<option value="${esc(o.title)}"></option>`).join('')+'</datalist></label>'+
       field('price','Base USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport')+field('departure','Departure date','date')+
-      field('transfer','Ground transport USD','number')+field('credit','Confirmed reward credit USD','number')+field('loyalty','Rewards used')+area('description','Components and dates')+area('terms','Refunds and cancellation'),'Record offer'),true)+
-    group('Price history & rebooking',history(t)+form('observe',field('basis','Comparable reference','text',b.watch,true)+field('source','Source','text','',true)+area('terms','Dates, occupancy, room, fees and terms (leave blank to reuse)')+field('total','All-in USD','number','',true),'Log price'))+
-    group('Manage reservation',insertTemplates('Itinerary')+(state.preview?'':form('extract','<label>Selected confirmation (.eml, PDF, PNG, JPEG or text)<input type="file" name="file" accept=".eml,.pdf,.txt,.png,.jpg,.jpeg" required></label>','Extract for review'))+form('booking',btn('Draft daily itinerary','outline','soft')+select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
+      field('transfer','Ground transport USD','number')+field('credit','Confirmed reward credit USD','number')+field('loyalty','Rewards used')+area('description','Components and dates')+area('terms','Refunds and cancellation'),'Record offer'),true)
+  const historyPane=group('Price history & rebooking',history(t)+form('observe',field('basis','Comparable reference','text',b.watch,true)+field('source','Source','text','',true)+area('terms','Dates, occupancy, room, fees and terms (leave blank to reuse)')+field('total','All-in USD','number','',true),'Log price'))
+  const booking=group('Manage reservation',insertTemplates('Itinerary')+(state.preview?'':form('extract','<label>Selected confirmation (.eml, PDF, PNG, JPEG or text)<input type="file" name="file" accept=".eml,.pdf,.txt,.png,.jpg,.jpeg" required></label>','Extract for review'))+form('booking',btn('Draft daily itinerary','outline','soft')+select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
       field('confirmation','Supplier confirmation','text',b.confirmation)+area('itinerary','One day per line · activity | map location',b.itinerary)+field('deadline','Final payment date','date',b.deadline)+
       field('balance','Client balance USD','number',b.balance)+field('cancel','Cancellation cutoff','date',b.cancel)+field('refund','Refund deadline','date',b.refund)+field('paid','Original total USD','number',b.paid)+
       field('payment','Approved payment link','url',b.payment)+field('alternative','Alternative reference','text',b.alternative)+
@@ -912,21 +959,70 @@ function advisor(t){
     group('Group travelers · '+people.length+' of '+esc(t.brief.party),
       `<p>${cash(allocated)} allocated · ${cash(pending)} outstanding</p>`+
       people.map((x,i)=>`<div class="line">${esc(x.label)} · ${cash(x.cost)} · ${cash(x.cost-x.settled)} due ${btn('Remove','removeMember','soft',i)}</div>`).join('')+
-      form('member',field('label','Nickname or initials','text','',true)+field('cost','Assigned expenses USD','number',0,true)+field('settled','Already paid USD','number',0,true),'Add traveler'))+
-    group('Timeline & follow-ups',t.timeline.map(x=>`<p>${date(x.time)} · ${esc(x.event)}</p>`).join('')+(t.tasks||[]).map((x,i)=>btn(esc((x.done?'✓ ':'○ ')+x.title+' · '+x.date),'toggleTask','line',i)).join('')+form('task',field('title','Task','text','',true)+field('date','Due','date','',true),'Schedule follow-up')+btn('Erase inquiry','erase','soft'))
+      form('member',field('label','Nickname or initials','text','',true)+field('cost','Assigned expenses USD','number',0,true)+field('settled','Already paid USD','number',0,true),'Add traveler'))
+  const tasks=group('Timeline & follow-ups',t.timeline.map(x=>`<p>${date(x.time)} · ${esc(x.event)}</p>`).join('')+(t.tasks||[]).map((x,i)=>btn(esc((x.done?'✓ ':'○ ')+x.title+' · '+x.date),'toggleTask','line',i)).join('')+form('task',field('title','Task','text','',true)+field('date','Due','date','',true),'Schedule follow-up')+btn('Erase inquiry','erase','soft'))
+  return {research,contact,suggestions,comparison,packages,history:historyPane,booking,tasks}
 }
+let deskTrip='',deskPage='Brief'
+function switchDesk(key){
+ const target=document.getElementById('desk-'+key)
+ if(!target)return
+ deskPage=key
+ for(const pane of document.querySelectorAll('.deskPane'))pane.hidden=pane!==target
+ for(const tab of document.querySelectorAll('.deskNav button')){
+   tab.setAttribute('aria-pressed',String(tab.dataset.value===key))
+ }
+ $('#deskStart').scrollIntoView({block:'start'})
+ $('#deskJump').value=key
+ $('.deskNav [aria-pressed=true]').scrollIntoView({block:'nearest',inline:'nearest'})
+}
+function researchCards(t){
+ const requested=[],nearby=[],other=[],guides=[]
+ const dest=t.brief.destination.toLowerCase().replace(/^the /,'')
+ for(const r of t.report.sources||[]){
+   const list=t.choices.includes(r.title)?requested:!r.destination?guides:
+      [r.area,r.destination].some(v=>v?.toLowerCase()===dest)?nearby:other
+   list.push(r)
+ }
+ function cards(items){
+   return '<div class="sourceGrid">'+items.map(r=>`<article><small>${esc([r.area,r.destination].filter(Boolean).join(' · '))}</small>
+   <h3>${esc(r.title)}</h3><p>${esc(r.notes)}</p><small>${source(r.source)} · ${date(r.checked)}</small></article>`).join('')+'</div>'
+ }
+ return (requested.length?'<h3>Requested by the traveler</h3>'+cards(requested):'')+
+   (nearby.length?'<h3>More in '+esc(t.brief.destination)+'</h3>'+cards(nearby):'')+
+   (guides.length?group('Travel guides & references',cards(guides)):'')+
+   (other.length?group('Other destinations · '+other.length,cards(other)):'')
+}
+function desk(t,brief,proposals,messages,files){
+ const a=advisor(t),b=t.brief
+ const panes={Brief:brief+a.contact+a.suggestions,Research:a.research+a.comparison,
+   ...(!state.preview?{Rates:searchPanel(t)}:{}),Packages:a.packages,
+   Quotes:proposals+messages,Booking:a.booking+files,Tracking:a.history+a.tasks}
+ if(deskTrip!==t.id||!panes[deskPage]){deskTrip=t.id;deskPage='Brief'}
+ const labels={Brief:'Trip brief',Research:'Trip research',Rates:'Live flights & hotels',Packages:'Packages',Quotes:'Proposals & messages',Booking:'Reservation',Tracking:'Tracking & tasks'}
+ return `<div id="deskStart"></div><div class="deskBar"><div class="deskHeading">${btn('← Inquiries','back','soft')}
+ <div><strong>${esc(t.name)} · ${esc(b.destination)}</strong><small>${esc(b.origin)} · ${esc(b.start)} – ${esc(b.end)} · ${esc(b.party)} travelers</small></div>
+ <div class="deskBudget"><strong>${b.budget?cash(b.budget):'Open budget'}</strong><small>${esc(t.status)}</small></div></div>
+ <select aria-label="Inquiry tool" id="deskJump">${Object.keys(panes).map(k=>`<option value="${k}" ${k===deskPage?'selected':''}>${labels[k]}</option>`).join('')}</select>
+ <div class="deskNav" role="group" aria-label="Inquiry tools">${Object.keys(panes).map(k=>`<button type="button" data-act="desk" data-value="${k}" aria-controls="desk-${k}" aria-pressed="${k===deskPage}">${labels[k]}</button>`).join('')}</div></div>
+ ${Object.entries(panes).map(([k,html])=>`<section class="deskPane" aria-label="${labels[k]}" id="desk-${k}" ${k===deskPage?'':'hidden'}>${html}</section>`).join('')}`
+}
+
+
 function tripView(t){
-  return btn('← Back to list','back','soft')+`<h2>${esc(t.name)} · ${esc(t.status)}</h2>
-    <div class="columns"><div>${panel('Trip brief',`<p>${esc(t.choices.join(', '))}</p>${state.agent?`<p>${esc(t.email)} · ${esc(t.phone)} · ${esc(t.referral)}</p>`:''}
+ const brief=panel('Trip brief',`<p>${esc(t.choices.join(', '))}</p>${state.agent?`<p>${esc(t.email)} · ${esc(t.phone)} · ${esc(t.referral)}</p>`:''}
     ${Object.entries(t.brief).filter(([,v])=>v).map(([k,v])=>`<div class="line"><b>${esc(k)}</b> ${esc(v)}</div>`).join('')}
-    ${t.slot?'<p>Consultation · '+date(t.slot)+'</p>':''}`)}
-    ${state.agent?advisor(t):btn('Reuse these details','reuse','soft')}</div><div>
-    ${panel('Proposals',rows([...t.quotes].reverse(),q=>quoteCard(t,q),'Waiting for a verified quote.')+(state.agent?insertTemplates('Proposal')+form('quote',select('option','Vacation option',t.choices)+field('total','Private total USD · advisor only','number','',true)+field('expires','Valid through','date','',true)+area('details','Traveler summary · no pricing','',true),'Publish proposal'):''))}
-    ${panel('Messages',rows(t.messages,m=>`<p><b>${esc(m.sender)}</b> · ${date(m.time)}<br>${esc(m.text)}</p>`) +insertTemplates('Message')+(state.agent?btn('Draft follow-up','writeDraft','soft')+btn('Save draft','saveDraft','soft'):'')+form('message',area('text','Message',state.agent?t.draft||'':'',true),'Send message')+btn('Refresh','refresh','soft'))}
-    ${panel('Itinerary & files',itinerary(t)+`<p>${esc(t.booking.confirmation)}</p>${t.booking.deadline?(state.agent?'Balance '+cash(t.booking.balance)+' due ':'Payment due ')+esc(t.booking.deadline):''}
+    ${t.slot?'<p>Consultation · '+date(t.slot)+'</p>':''}`)
+ const proposals=panel('Proposals',rows([...t.quotes].reverse(),q=>quoteCard(t,q),'Waiting for a verified quote.')+(state.agent?insertTemplates('Proposal')+form('quote',select('option','Vacation option',t.choices)+field('total','Private total USD · advisor only','number','',true)+field('expires','Valid through','date','',true)+area('details','Traveler summary · no pricing','',true),'Publish proposal'):''))
+ const messages=panel('Messages',rows(t.messages,m=>`<p><b>${esc(m.sender)}</b> · ${date(m.time)}<br>${esc(m.text)}</p>`) +insertTemplates('Message')+(state.agent?btn('Draft follow-up','writeDraft','soft')+btn('Save draft','saveDraft','soft'):'')+form('message',area('text','Message',state.agent?t.draft||'':'',true),'Send message')+btn('Refresh','refresh','soft'))
+ const files=panel('Itinerary & files',itinerary(t)+`<p>${esc(t.booking.confirmation)}</p>${t.booking.deadline?(state.agent?'Balance '+cash(t.booking.balance)+' due ':'Payment due ')+esc(t.booking.deadline):''}
       ${t.documents.map(d=>`<a class="soft" href="/api/file/${t.id}/${d.id}">${esc(d.name)}</a>`).join('')}
-      ${state.agent&&state.settings.uploads?btn('Share document','document','soft'):''}`)}
-    ${!state.agent&&state.settings.reviews&&t.status==='Completed'?panel('Your review',form('review',area('review','Public testimonial · no personal details',t.review,true),'Submit for approval')):''}
+      ${state.agent&&state.settings.uploads?btn('Share document','document','soft'):''}`)
+ if(state.agent)return desk(t,brief,proposals,messages,files)
+ return btn('← Back to list','back','soft')+`<h2>${esc(t.name)} · ${esc(t.status)}</h2>
+ <div class="columns"><div>${brief}${btn('Reuse these details','reuse','soft')}</div><div>
+ ${proposals}${messages}${files}
+ ${!state.agent&&state.settings.reviews&&t.status==='Completed'?panel('Your review',form('review',area('review','Public testimonial · no personal details',t.review,true),'Submit for approval')):''}
     </div></div>`
 }
 
@@ -1126,8 +1222,9 @@ async function click(a,v){
     }
     case 'edit':draft.results=null;draft.choices=[];break
     case 'favorite':if(!state.email)return account();await change(a,{title:v});break
-    case 'trip':active=v;break
-    case 'back':active='';break
+    case 'desk':return switchDesk(v)
+    case 'trip':deskTrip='';active=v;render();$('.deskBar')?.scrollIntoView({block:'start'});return
+    case 'back':active='';if(state.agent)tab='Inquiries';break
     case 'tab':active='';tab=v;if(v==='Status')state=await api('state');break
     case 'clear':case 'stop':case 'restart':await change(a);break
     case 'refresh':state=await api('state');break
@@ -1150,6 +1247,7 @@ async function click(a,v){
     case 'pasteOffer':return dialog('Review a supplier selection',form('pasteOffer',area('capture','Paste selected supplier text without personal data','',true)+empty('Review all extracted fields. No offer will be saved automatically.'),'Fill comparison fields'))
     case 'copyOffer':{
       const o=trip().offers[v], f=$('[data-op="quote"]')
+      switchDesk('Quotes')
       f.elements.total.value=net(o).toFixed(2)
       f.elements.details.value=[o.origin,o.departure,o.benefits].filter(x=>x&&!/[$€£]|usd|dollars?|\d{3,}/i.test(x)).join('\n')
       f.elements.expires.focus();return
@@ -1172,10 +1270,12 @@ async function submit(f){
     try{
       const result=await api('market',{...values,id:t.id})
       if(!f.isConnected||trip()!==t)return
+      rateChoice={}
       t.searches=result.searches
       state.health.flightCalls=result.calls
       status.textContent=result.calls+' of '+state.health.flightLimit+' monthly searches used.'
       $('.marketResults').innerHTML=searchResults(t)
+      if(!$('#desk-Rates').hidden)status.scrollIntoView({block:'start'})
       updateRateTotal()
     }catch(err){status.textContent=err.message}
     return
