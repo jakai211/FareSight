@@ -35,3 +35,9 @@ No provider subscriptions are bundled. Evaluate a local model or a permitted dev
 ## Outstanding production checks
 
 Verify real-world OAuth, SMTP, push delivery, HTTPS routing, backups and supplier responses in staging. Verify mobile accessibility and browser extension behavior with the agent. Price forecasts require genuine history. The system does not include a universal live inventory, a market-wide trend feed, an autonomous travel search crawler, integrated insurance sales, automatic mailbox access or translated content.
+
+### Private research rollout
+
+The demo enables autoRates by default. With SerpApi configured, eligible inquiries can spend two searches on flights and lodging, up to six for flexible dates, in addition to destination exploration. Disable automatic rates in settings to conserve quota. Review property substitutions, estimates and unknown inclusions before quoting by phone or email. Supplier uploads require review. The container includes Poppler and Tesseract for local document extraction.
+
+Run python3 infra/check_release.py against a backup archive before private rollout. Keep the sandbox separate from durable price history.

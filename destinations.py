@@ -46,15 +46,28 @@ ROWS = [
  ('Bermuda','Royal Naval Dockyard','Norwegian Cruise Line · Bermuda','Cruise','family beach','Look for itineraries that include Royal Naval Dockyard. Check sailing dates, departure port and time ashore.','www.ncl.com/cruise-destinations/bermuda-cruises/ports',0),
  ('Hawaii','Maui','The Westin Ka’anapali Ocean Resort Villas','Resort','family beach','Oceanfront villas on Maui. Confirm kitchen facilities and bedroom configuration.','www.marriott.com/en-us/hotels/oggws-the-westin-kaanapali-ocean-resort-villas/overview/',550),
 ]
+NEW=[
+ ('New York','Midtown Manhattan','New York Hilton Midtown','city family','A Midtown base for walks to Central Park. Check room size for families.','nycnhhh-new-york-hilton-midtown',335,240),
+ ('Chicago','Chicago Loop','Palmer House, a Hilton Hotel','city romance','Historic lobby in the Loop. Consider this for downtown sightseeing.','chiphhh-palmer-house',220,245),
+ ('San Diego','San Diego Bayfront','Hilton San Diego Bayfront','city family','Bayfront location for waterfront walks. Check pool hours for the trip dates.','sancchh-hilton-san-diego-bayfront',290,390),
+ ('San Francisco','Union Square','Parc 55 San Francisco','city','Downtown stay near Union Square. Ask about parking if renting a car.','sfosfhh-parc-55-san-francisco',250,410),
+ ('Boston','Logan Airport','Hilton Boston Logan Airport','city','An airport stay for an early flight. Confirm how to reach your terminal.','boslhhh-hilton-boston-logan-airport',245,175),
+ ('New Orleans','New Orleans','Hilton New Orleans Riverside','city nightlife','Riverside base for exploring the city. Request a quiet room for early nights.','msynhhh-hilton-new-orleans-riverside',230,290),
+ ('Los Angeles','LAX','Hilton Los Angeles Airport','city','Near LAX. Compare the airport transfer with travel times to sightseeing stops.','laxahhh-hilton-los-angeles-airport',200,385),
+ ('Washington','Washington DC','Embassy Suites Washington DC Convention Center','city family','Suite layout near the convention center. Confirm breakfast and room capacity.','wascces-embassy-suites-washington-dc-convention-center',235,190)]
+ROWS.extend((d,a,t,'Hotel',tags,n,'www.hilton.com/en/hotels/'+slug+'/',rate) for d,a,t,tags,n,slug,rate,air in NEW)
 AIR={"Miami":235,"Myrtle Beach":175,"Puerto Rico":295}
 AIR.update({'Turks and Caicos':475,'Dominican Republic':395,'Costa Rica':465,'United Kingdom':690,
             'Las Vegas':290,'Bermuda':385,'Aruba':505,'France':735,'Spain':710,'Italy':765})
 AIR.update(Bahamas=380,Jamaica=430,Mexico=450,Greece=910,Switzerland=790,Japan=1150,Hawaii=820,Orlando=260)
 
 
+AIR.update({r[0]:r[-1] for r in NEW})
+
+
 def directory():
     return [dict(destination=d,area=a,title=t,style=s.lower(),tags=tags.split(),notes=n,
-                 source='https://'+url,checked='2026-12-23T00:00:00Z',public=True,
+                 source='https://'+url,checked='2026-12-24T00:00:00Z' if d in {r[0] for r in NEW} else '2026-12-23T00:00:00Z',public=True,
                  directory=True,nightly=price,air=AIR[d]) for d,a,t,s,tags,n,url,price in ROWS]
 
 

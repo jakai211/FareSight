@@ -3,6 +3,7 @@ import hashlib
 import io
 import os
 from providers import enabled
+from research_plan import suggest
 import flights
 import market
 import agency
@@ -77,6 +78,7 @@ async def guard(request,forward):
         metrics['server_errors']+=1
         raise
     response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+        'Permissions-Policy':'camera=(), microphone=(), geolocation=()',
         'Cache-Control':'no-store' if request.url.path.startswith('/api') else 'no-cache',
         'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"})
     return response
@@ -140,12 +142,12 @@ def state(r:Request,response:Response):
         if w is None:
             w=fresh()
             write(run,space(s),w)
-        if w.get('directoryVersion',0)<3 and (DEMO or not w['knowledge'] or w.get('directoryVersion')):
+        if w.get('directoryVersion',0)<4 and (DEMO or not w['knowledge'] or w.get('directoryVersion')):
             seen={x['title'] for x in w['knowledge']}
             w['knowledge']=[x for x in w['knowledge'] if not x.get('demo')]
-            additions=directory()[27:] if w.get('directoryVersion',0)>=2 else directory()
+            additions=directory()[41:] if w.get('directoryVersion')==3 else directory()[27:] if w.get('directoryVersion',0)>=2 else directory()
             w['knowledge'].extend(x for x in additions if x['title'] not in seen)
-            w['directoryVersion']=3
+            w['directoryVersion']=4
             write(run,space(s),w)
         result=view(s,w)
         if s.get('agent'):
@@ -279,6 +281,7 @@ def market_search(r:Request,data:dict):
         disabled=w['settings'].get('disabled',[])
     # External calls must not block other workspace transactions.
     result=market.search(t['brief'],data,disabled)
+    result['suggestion']=suggest(result,t)
     with database() as run:
         current=session(run,r)
         check(current.get('agent') and space(s)==space(current))
@@ -367,7 +370,7 @@ def command(r:Request,data:dict):
                 w.setdefault('promotions',[]).append(fields('title','until','eligibility'))
             if op=='settings':
                 w['settings']=dict(**fields('kicker','intro','featured','cover','promo','until'),
-                    disabled=[k for k in CATEGORIES if data.get('hide'+k)],brand=field('brand',45) or 'FareSight',**{k:bool(data.get(k)) for k in ('appointments','sharing','reviews','uploads')})
+                    disabled=[k for k in CATEGORIES if data.get('hide'+k)],brand=field('brand',45) or 'FareSight',**{k:bool(data.get(k)) for k in ('appointments','sharing','reviews','uploads','autoRates','explain')})
             if op=='supplier':
                 check(not field('url') or urlparse(field('url')).scheme=='https','Use an HTTPS link',422)
                 w['suppliers'].append(fields('title','url','notes'))
@@ -421,6 +424,12 @@ def command(r:Request,data:dict):
                     task['done']=not task.get('done')
                 elif op=='draft':
                     t['draft']=field('text')
+                elif op=='openRates':
+                    i=data.get('index')
+                    check(type(i)==int and 0<=i<len(t.get('searches',[])),'Search not found',422)
+                    snapshot=t['searches'][i]
+                    check(field('checked')==(snapshot.get('air',{}).get('checked') or snapshot.get('stay',{}).get('checked','')),'Results changed. Refresh first.',409)
+                    t['searches'].insert(0,t['searches'].pop(i))
                 elif op=='rateWatch':
                     market.watch(t,data)
                 elif op=='package':

@@ -536,3 +536,98 @@ class Workflow(unittest.TestCase):
                 update_demo.configure(env)
         self.assertEqual(env['DEMO_FLIGHT_CALLS'],'120')
         self.assertEqual(env['DEMO_RESEARCH_CONTACT'],'ops@example.test')
+
+    def test_auto_plan_and_alternatives(self):
+        import market
+        from unittest.mock import patch
+        self.send('inquiry',name='Family',consent=True,email='guest@example.test',choices=['Grand Hyatt Baha Mar'],
+                  brief=dict(BRIEF,budget='7000',flexibility='Flexible dates'))
+        def fake(params):
+            if params['engine']=='google_hotels':
+                return dict(checked='example',rows=[dict(title='Other',total=600,taxes=True),dict(title='Grand Hyatt Baha Mar',total=1200,taxes=True)])
+            dep=params['outbound_date']
+            flight=dict(title='Flight',origin='EWR',arrival='NAS',depart=dep+' 10:00',land=dep+' 14:00',total=1000,stops=0,minutes=200)
+            return dict(checked=dep,rows=[dict(flight,stops=1,minutes=1000,total=960),flight])
+        with patch.dict(os.environ,SERPAPI_KEY='fake',FLIGHT_MONTHLY_CALLS='24'),patch.object(market,'fetch',side_effect=fake) as fetch:
+            jobs.process()
+            self.assertEqual(fetch.call_count,6)
+            t=self.role('agent')['trips'][0]
+            p=t['report']['plan']
+            self.assertEqual(len(p['comparisons']),3)
+            choice=p['comparisons'][0]['pick']
+            self.assertEqual(choice['subtotal'],2200)
+            self.assertTrue(choice['matched'])
+            self.assertEqual(choice['air'],1)
+            self.assertEqual(choice['premium'],40)
+            self.assertEqual(choice['total'],5260)
+            self.assertTrue(any(x.get('attraction') for x in t['report']['sources']))
+            self.send('openRates',409,id=t['id'],index=1,checked='old')
+            moved=self.send('openRates',id=t['id'],index=1,checked=t['searches'][1]['air']['checked'])
+            self.assertEqual(moved['trips'][0]['searches'][0]['offset'],-1)
+            client=self.role('client')
+            self.assertNotIn('searches',client['trips'][0])
+            self.assertNotIn('report',client['trips'][0])
+            self.send('openRates',403,id=t['id'],index=0,checked='')
+
+    def test_auto_plan_limits(self):
+        from research_plan import offsets,run_plan
+        from unittest.mock import patch
+        import store
+        self.assertEqual(offsets(BRIEF),[0])
+        self.assertEqual(offsets(dict(BRIEF,flexibility='not flexible dates')),[0])
+        w=store.fresh()
+        t=dict(brief=BRIEF,choices=['Grand Hyatt Baha Mar'])
+        with patch('research_plan.connected',return_value=True),patch('market.search') as search:
+            run_plan(t,w,lambda:False)
+            w['settings']['autoRates']=False
+            run_plan(t,w,lambda:True)
+            search.assert_not_called()
+
+    def test_document_deadlines(self):
+        from engine import parse_document
+        fields=parse_document('Booking code: ZABC11\nRefund deadline: March 4, 2027\nCancel by 02/27/2027\nBalance remaining: $2,300.99')['fields']
+        self.assertEqual(fields,dict(confirmation='ZABC11',cancel='2027-02-27',refund='2027-03-04',balance='2300.99'))
+        self.assertNotIn('paid',parse_document('Subtotal $1,000')['fields'])
+
+    def test_preflight_and_snapshot(self):
+        import gzip,json
+        from pathlib import Path
+        from infra.check_release import issues,audit
+        self.assertIn('Agency mode must be private',issues(dict(MODE='demo')))
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'test.gz'
+            obj={'workspace:agency':dict(trips=[],knowledge=[])}
+            path.write_bytes(gzip.compress(json.dumps(obj).encode()))
+            audit(path)
+            obj['session:test']={}
+            path.write_bytes(gzip.compress(json.dumps(obj).encode()))
+            with self.assertRaises(ValueError):
+                audit(path)
+
+    def test_history_changes(self):
+        from prices import reports
+        t=dict(observations=[dict(total=v,basis='same',time=str(date.today())) for v in [200,135,145]])
+        report=reports(t)[0]
+        self.assertEqual(report['recentLow'],135)
+        self.assertEqual(report['change'],10)
+        self.assertIn('reason',report['forecast'])
+
+    def test_sandbox_rollback(self):
+        from infra import update_demo
+        from unittest.mock import patch
+        import json,subprocess
+        from pathlib import Path
+        root=Path(update_demo.__file__).resolve().parents[1]
+        labels={'com.docker.compose.project':'faresight-sandbox','com.docker.compose.service':'demo','com.docker.compose.project.working_dir':str(root)}
+        old={'Image':'test-image','Config':{'Labels':labels,'Env':['SERPAPI_KEY=original','GROQ_API_KEY=demo']}}
+        calls=[]
+        def fake(args,**kw):
+            if 'up' in args:
+                self.assertEqual(kw['env']['DEMO_GROQ_API_KEY'],'demo')
+                calls.append(kw['env']['DEMO_SERPAPI_KEY'])
+                if len(calls)==1:
+                    raise subprocess.CalledProcessError(1,args)
+        with patch.object(update_demo,'output',side_effect=['sandbox-id',json.dumps([old])]),patch.object(update_demo,'configure',side_effect=lambda e:e.update(DEMO_SERPAPI_KEY='changed')),patch.object(update_demo.sys,'argv',['demo','--search']),patch.object(update_demo.subprocess,'run',side_effect=fake):
+            with self.assertRaisesRegex(SystemExit,'Previous image restored'):
+                update_demo.main()
+        self.assertEqual(calls,['changed','original'])

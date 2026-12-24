@@ -1,9 +1,10 @@
 FROM python:3.12-slim
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr poppler-utils util-linux && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home faresight && mkdir /store && chown faresight /store
 COPY *.py ./
+COPY infra/check_release.py /app/check_release.py
 COPY web/ web/
 ENV DATA_DIR=/store PYTHONDONTWRITEBYTECODE=1
 USER faresight

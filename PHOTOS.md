@@ -38,3 +38,4 @@ Destination and cruise photos from [Unsplash](https://unsplash.com/license). The
 34. [Tropical Beach in Nassau](https://unsplash.com/photos/ocean-during-daytime-in04X1jjX8A)
 35. [Aerial Beachscape in Corfu](https://unsplash.com/photos/an-aerial-view-of-a-sandy-beach-with-blue-water-OJ9wS_XU-mc)
 36. [Ginza Luxury Shopping Street](https://unsplash.com/%40soitgoes___)
+See [property photography credits](web/credits.html) for the individual sources and licenses for web/properties.webp.

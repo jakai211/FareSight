@@ -75,7 +75,7 @@ The generic feed has no bundled live inventory or disruption provider. Automated
 
 Use a distinct reference for each equivalent package and enter cancellation terms on the first observation. Changed terms require a separate reference. If terms were entered, connected feed items must include a matching `terms` string. Rebooking math is shown only for the booking’s selected reference. Each offer can include an alternative departure, ground costs and a verified reward credit.
 
-The experimental seven-day outlook requires 70 daily observations through today. It compares the trailing seven-day median against the last observed price at 49 historical cutoffs. It abstains unless its mean absolute error beats the baseline. The range uses historical errors and is neither a calibrated guarantee nor a booking recommendation. The demo does not populate synthetic history.
+The experimental seven-day outlook requires 70 daily observations through today. It compares a rolling choice of seven-day median, fourteen-day median and prior weekday against the last observed price at 49 historical cutoffs. It abstains unless its mean absolute error beats the baseline. The range uses historical errors and is neither a calibrated guarantee nor a booking recommendation. The demo does not populate synthetic history.
 
 ## Optional AI for the trip planner
 
@@ -116,7 +116,7 @@ A server can opt into [SerpApi Travel Explore](https://serpapi.com/google-travel
 
 ### Try the expanded beta
 
-Search **Explore the directory** by property or destination. There are 41 curated options across 21 destinations. A picture is a location illustration unless explicitly identified. An optional priority changes the order of eligible stays. Try “We're flying from Newark to the Bahamas November 6–13, 2027. Two adults and two kids ages 7 and 12. We want a beachfront resort with a water park. Our total budget is $6,000.”
+Search **Explore the directory** by property or destination. There are 49 curated options. A picture is a location illustration unless explicitly identified. An optional priority changes the order of eligible stays. Try “We're flying from Newark to the Bahamas November 6–13, 2027. Two adults and two kids ages 7 and 12. We want a beachfront resort with a water park. Our total budget is $6,000.”
 
 1. Check the dates, ages and origin. Open Details, go back, and select two options. Request both using fictional contact information.
 2. Open the advisor demo in the same browser. Look under the inquiry for the requested stay and alternative routes. Check official references before entering costs.

@@ -388,3 +388,31 @@ nav button:focus-visible{outline-offset:-3px}
 [data-op=package] label small{font-size:12px;font-weight:400}
 [data-op=package] input[data-kind=estimate]{border-style:dashed;border-color:var(--sub)}
 [data-op=package] input[data-kind=rate]{background:var(--pale)}
+
+.photo.actual.propertyPhoto{background-image:url('/properties.webp');background-size:400% 300%;aspect-ratio:380/234}
+:focus-visible{outline:3px solid #b15e10;outline-offset:3px}
+.dark :focus-visible{outline-color:#ffcb85}
+.skipLink{position:fixed;left:12px;top:-100px;z-index:10;background:var(--paper);color:var(--ink);padding:12px}
+.skipLink:focus{top:8px}
+#desk-Brief .sourceGrid{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+#desk-Brief .sourceGrid article{display:flex;flex-direction:column}
+#desk-Brief .sourceGrid article .soft{margin-top:auto}
+#desk-Brief .sourceGrid p{margin:6px 0}
+.ratePane .rateRow:focus-within{outline:2px solid var(--sub);outline-offset:-3px}
+.rateRow input{scroll-margin-block:60px}
+.ratePane input[type=search]{margin:10px 0}
+#desk-Rates .ratePane select{min-height:44px}
+#desk-Rates .rateRow:has(:checked) strong{font-size:16px}
+@media(max-width:700px){
+ .deskPane .panel{overflow-wrap:anywhere}
+ .deskHeading>div:first-of-type{min-width:0}
+ .deskNav button,.deskPane button,.deskPane summary{min-height:44px}
+ .deskPane button{max-width:100%;white-space:normal}
+ .fareFilters{gap:6px}
+ .fareFilters select{flex-basis:100%}
+ .fareFilters label{padding:6px}
+ .rateRow strong{padding-left:23px}
+ #desk-Brief .sourceGrid{grid-template-columns:minmax(0,1fr)}
+ .deskHeading small{line-height:1.35}
+}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{transition:none!important;animation:none!important;scroll-behavior:auto!important}}

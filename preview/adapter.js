@@ -13,6 +13,10 @@ if(db.directoryVersion===2){
  db.knowledge.push(...demoRecords.slice(27).filter(o=>!db.knowledge.some(k=>k.title===o.title)))
  db.directoryVersion=3
 }
+if(db.directoryVersion===3){
+ db.knowledge.push(...demoRecords.slice(41).filter(o=>!db.knowledge.some(k=>k.title===o.title)))
+ db.directoryVersion=4
+}
 db.templates??=[]
 db.promotions??=[]
 db.settings.uploads=false

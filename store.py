@@ -19,7 +19,7 @@ lock=threading.RLock()
 def fresh():
     state=dict(trips=[],knowledge=[],suppliers=[],slots=[],ledger=[],alerts=[],favorites={},
                settings=dict(brand="FareSight",appointments=True,sharing=True,reviews=True,uploads=True))
-    state.update(knowledge=catalog(),directoryVersion=3)
+    state.update(knowledge=catalog(),directoryVersion=4)
     if DEMO:
         state['suppliers']=[dict(title='Atlas Holidays',notes='Family resorts • Bahamas',url=''),
                             dict(title='Horizon Travel',notes='Cruises • Caribbean',url='')]

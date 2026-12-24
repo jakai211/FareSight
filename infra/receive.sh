@@ -16,12 +16,14 @@ cd "$release"
 run() { docker compose -p faresight --profile agency "$@"; }
 run config --quiet
 run build agency
+run run --no-deps --rm -T agency python check_release.py
 if run up --no-build -d --wait --wait-timeout 120 agency && curl -fsS http://127.0.0.1:8112/healthz; then
   ln -sfn "$release" "$root/current"
 else
   if [[ -d "$root/current" ]]; then
     cd "$root/current"
     run up -d --build --wait agency
+    curl -fsS http://127.0.0.1:8112/healthz
   fi
   exit 1
 fi

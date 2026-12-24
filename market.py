@@ -48,12 +48,18 @@ def flight_rows(body,params):
                 if (start['id'] not in params['departure_id'].split(',') or end['id'] not in params['arrival_id'].split(',')
                         or not start['time'].startswith(params['outbound_date']) or not price(item['price'])):
                     continue
-                rows.append(dict(total=item['price'],origin=start['id'],arrival=end['id'],
+                rows.append(dict(total=item['price'],minutes=item.get('total_duration') if price(item.get('total_duration')) else None,origin=start['id'],arrival=end['id'],
                     depart=text(start['time']),land=text(end['time']),stops=len(legs)-1,
                     title=' / '.join(text(l.get('flight_number') or l.get('airline')) for l in legs)[:140]))
             except (IndexError,TypeError,KeyError,AttributeError):
                 continue
-    return sorted(rows,key=lambda x:x['total'])[:12]
+    # Retain convenient options even when the cheapest fares all have long connections.
+    ordered=sorted(rows,key=lambda x:x['total'])
+    picks=ordered[:8]
+    for row in sorted(ordered,key=lambda r:(r['stops'],r['minutes'] or 9999,r['total'])):
+        if row not in picks and len(picks)<12:
+            picks.append(row)
+    return sorted(picks,key=lambda r:r['total'])
 
 
 def insights(body):
@@ -115,7 +121,7 @@ def fetch(params):
         except (httpx.HTTPError,TypeError,ValueError,AttributeError):
             return dict(error='No usable response. Try again later.')
         with database() as run:
-            write(run,key,dict(result=result,until=time.time()+1800))
+            write(run,key,dict(result=result,until=time.time()+(1800 if result['rows'] else 300)))
         return result
 
 

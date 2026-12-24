@@ -10,6 +10,8 @@ ARRIVALS={'MCO':'Orlando','MYR':'Myrtle Beach','MIA':'Miami','SJU':'Puerto Rico'
           'CUN':'Mexico','MBJ':'Jamaica','HNL':'Hawaii','NRT':'Japan','HND':'Japan','JTR':'Greece','CFU':'Greece'}
 ARRIVALS.update(PUJ='Dominican Republic',PLS='Turks and Caicos',AUA='Aruba',LIR='Costa Rica',
                 LAS='Las Vegas',CDG='France',LHR='United Kingdom',BCN='Spain',FCO='Italy',OGG='Hawaii')
+ARRIVALS.update(SAN='San Diego',ORD='Chicago',MDW='Chicago',JFK='New York',EWR='New York',LGA='New York',
+                SFO='San Francisco',BOS='Boston',MSY='New Orleans',LAX='Los Angeles',DCA='Washington')
 AREAS={'Newark':['EWR','JFK','LGA'],'New York':['JFK','EWR','LGA'],'Philadelphia':['PHL','EWR'],
        'Boston':['BOS','PVD'],'Miami':['MIA','FLL'],'Chicago':['ORD','MDW'],'Los Angeles':['LAX','BUR'],
        'Washington':['DCA','IAD','BWI'],'San Francisco':['SFO','OAK','SJC'],'Dallas':['DFW','DAL'],
@@ -48,6 +50,20 @@ def reserve(run):
     return True
 
 
+from functools import wraps
+from threading import Lock
+_gates=[Lock() for _ in range(16)]
+
+
+def coalesce(fn):
+    @wraps(fn)
+    def guarded(code,b):
+        with _gates[hash((code,b['start'],b['end']))%len(_gates)]:
+            return fn(code,b)
+    return guarded
+
+
+@coalesce
 def explore(code,b):
     # Reserve a call before the request. Reuse only matching airport and dates.
     key='air:'+code+':'+b['start']+':'+b['end']
@@ -77,6 +93,8 @@ def explore(code,b):
             write(run,key,dict(rows=rows,until=time.time()+1800))
         return rows
     except (httpx.HTTPError,ValueError,TypeError,AttributeError):
+        with database() as run:
+            write(run,key,dict(rows=None,until=time.time()+90))
         return None
 
 

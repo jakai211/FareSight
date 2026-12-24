@@ -195,7 +195,10 @@ def research(trip, state):
     except Exception:
         lines.append('Model unavailable. Local research only.')
     if 'Attractions' not in disabled:
-        sources.extend(travel_guides(brief['destination']))
+        location=selected[0]['destination'] if selected else brief['destination']
+        sources.extend(dict(title=name,source='https://'+url,notes='Check dates, admission and access on the official site.',checked=now(),attraction=True)
+                       for name,url in ATTRACTIONS.get(location,[]))
+        sources.extend(travel_guides(location))
     from conditions import forecast
     weather=forecast(brief,selected) if 'Weather' not in disabled else ''
     return dict(summary='\n'.join(lines),sources=sources,checked=now(),weather=weather)
@@ -219,32 +222,66 @@ def travel_guides(destination):
         return []
 
 
+def parse_document(text):
+    from datetime import datetime
+    text=text.replace('\u00a0',' ')[:16000]
+    matches={}
+    code=re.search(r'(?:confirmation|reservation|reference|booking)(?: number| code| id| no\.?)?[\s:#-]+([A-Z0-9-]{4,24})\b',text,re.I)
+    if code and code[1].lower() not in ('details','confirmed','number','total','confirmation','date','information'):
+        matches['confirmation']=code[1]
+    for k,label in [('deadline','due|payment date'),('cancel','cancel(?:lation)?(?: by| deadline| cutoff)?|free cancellation until'),
+                    ('refund','refund(?:able)?(?: by| until| deadline)?')]:
+        m=re.search(r'\b(?:'+label+r')\b[ :.-]{0,10}(\d{4}-\d\d-\d\d|\d{1,2}/\d{1,2}/\d{4}|[a-z]{3,9} +\d{1,2},? +\d{4})',text,re.I)
+        if m:
+            for fmt in ('%Y-%m-%d','%m/%d/%Y','%b %d %Y','%B %d %Y'):
+                try:
+                    matches[k]=str(datetime.strptime(m[1].replace(',',''),fmt).date())
+                    break
+                except ValueError:
+                    pass
+    for k,label in [('paid','grand total|total price|total|amount paid'),('balance','balance due|balance remaining')]:
+        m=re.search(r'^\s*(?:'+label+r')\s*[:=-]?\s*(?:USD\s*)?\$?\s*([\d,]+(?:\.\d\d)?)(?:\s|$)',text,re.I|re.M)
+        if m and m[1].replace(',','').replace('.','').isdigit():
+            matches[k]=m[1].replace(',','')
+    return dict(fields=matches,excerpt=text[:5000])
+
+
 def extract(raw,filename):
-    """Parse a selected confirmation locally. Only the advisor can commit suggested values."""
+    """Local-only processing. Bound child runtime, memory, threads and temporary file size."""
     from email import policy
     from email.parser import BytesParser
-    import io
-    if raw.startswith((b'\x89PNG',b'\xff\xd8\xff')):
-        import subprocess
-        text=subprocess.run(['tesseract','stdin','stdout'],input=raw,capture_output=True,
-                            check=True,timeout=12).stdout.decode(errors='replace')
+    from pathlib import Path
+    import subprocess, tempfile
+    def tool(args,data):
+        return subprocess.run(['prlimit','--as=805306368','--cpu=12','--fsize=16777216','--',*args],
+                      input=data,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=15,check=True,
+                      env={**os.environ,'OMP_THREAD_LIMIT':'1'}).stdout
+    def ocr(data):
+        return tool(['tesseract','stdin','stdout'],data).decode(errors='replace')
+    if raw.startswith((b'\x89PNG',b'\xff\xd8\xff',b'II*\x00',b'MM\x00*')):
+        text=ocr(raw)
     elif filename.lower().endswith('.eml'):
         msg=BytesParser(policy=policy.default).parsebytes(raw)
         body=msg.get_body(preferencelist=('plain',))
         text=body.get_content() if body else ''
     elif raw.startswith(b'%PDF-'):
-        from pypdf import PdfReader
-        pdf=PdfReader(io.BytesIO(raw))
-        text='\n'.join(p.extract_text() or '' for p in pdf.pages[:5])
+        text=tool(['pdftotext','-layout','-l','5','-','-'],raw).decode(errors='replace')
+        if len(text.strip())<24:
+            with tempfile.TemporaryDirectory() as tmp:
+                prefix=str(Path(tmp)/'page')
+                tool(['pdftoppm','-scale-to','1800','-l','2','-png','-',prefix],raw)
+                text='\n'.join(ocr(page.read_bytes()) for page in sorted(Path(tmp).glob('page-*.png')))
     else:
         text=raw.decode('utf8',errors='replace')
-    text=text[:5000]
-    matches={}
-    for k,p in [('confirmation',r'(?:confirmation|reservation|reference)(?: number| code)?[\s:#-]+([A-Z0-9-]{4,24})'),
-                ('deadline',r'(?:due|payment date)\D{0,10}(\d{4}-\d\d-\d\d)'),
-                ('paid',r'total\D{0,10}([\d,]+(?:\.\d\d)?)')]:
-        m=re.search(p,text,re.I)
-        if m:
-            matches[k]=m[1].replace(',','')
-    return dict(fields=matches,excerpt=text[:1200])
+    return parse_document(text)
 
+
+ATTRACTIONS={
+ 'Bahamas':[('Baha Bay','bahabay.bahamar.com/'),('Atlantis day passes','www.atlantisbahamas.com/daybooking')],
+ 'Orlando':[('Magic Kingdom','disneyworld.disney.go.com/destinations/magic-kingdom/')],
+ 'Washington':[('Smithsonian Natural History','naturalhistory.si.edu/visit')],
+ 'New York':[('Central Park activities','www.centralparknyc.org/activities')],
+ 'San Diego':[('Balboa Park','balboapark.org/plan-your-visit/casual-experience-seekers-balboa-park/')],
+ 'Chicago':[('Art Institute of Chicago','sales.artic.edu/Admissions')],
+ 'San Francisco':[('Golden Gate Bridge','www.goldengate.org/bridge/visiting-the-bridge/directions-parking/')]
+}

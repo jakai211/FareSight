@@ -10,6 +10,7 @@ from email.message import EmailMessage
 
 import httpx
 import market
+from research_plan import run_plan
 
 from store import DEMO, ROOT, database, read, uid, write
 from engine import now, research
@@ -36,7 +37,7 @@ def process():
         for key,payload in run("SELECT id,payload FROM records WHERE id LIKE 'workspace:%'").fetchall():
             w=json.loads(payload)
             t=next((x for x in w['trips'] if x['research']=='Queued' or
-                    (x['research']=='Checking sources' and x.get('started',0)<time.time()-120)),None)
+                    (x['research']=='Checking sources' and x.get('started',0)<time.time()-600)),None)
             if t:
                 job=uid()
                 t.update(research='Checking sources',job=job,started=time.time())
@@ -44,14 +45,32 @@ def process():
                 break
         else:
             return
-    report=research(t,w)
+    def current():
+        with database() as run:
+            fresh=read(run,key) or {}
+            return any(row.get('job')==job for row in fresh.get('trips',[]))
+    snapshots=[]
+    try:
+        report=research(t,w)
+        report['plan'],snapshots=run_plan(t,w,current)
+    except Exception:
+        metrics['research_errors']+=1
+        report=dict(summary='Research interrupted. Check the inputs and restart.',sources=[],checked=now(),failed=True)
     with database() as run:
         w=read(run,key)
+        if not w:
+            return
         for item in w['trips']:
             if item.get('job')==job:
                 if item.get('report'):
                     item.setdefault('researchHistory',[]).append(item['report'])
-                item.update(report=report,research='Ready')
+                existing=item.get('searches',[])
+                if snapshots:
+                    if existing!=t.get('searches',[]):
+                        item['searches']=(existing+snapshots)[:10]
+                    else:
+                        item['searches']=(snapshots+existing)[:10]
+                item.update(report=report,research='Needs review' if report.get('failed') else 'Ready')
                 write(run,key,w)
 
 

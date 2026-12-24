@@ -10,6 +10,9 @@ from store import database, read, write
 
 # Approximate city centers, not the location of the traveler or property.
 POINTS={
+ 'Midtown Manhattan':(40.76,-73.98),'Chicago Loop':(41.88,-87.63),'San Diego Bayfront':(32.70,-117.16),
+ 'Union Square':(37.79,-122.41),'Logan Airport':(42.36,-71.01),'New Orleans':(29.95,-90.07),
+ 'LAX':(33.94,-118.40),'Washington DC':(38.91,-77.03),
  'Nassau':(25.08,-77.34),'Orlando':(28.54,-81.38),'Miami Beach':(25.79,-80.13),
  'San Juan':(18.47,-66.11),'Cancún':(21.16,-86.85),'Montego Bay':(18.47,-77.92),
  'Punta Cana':(18.58,-68.41),'Providenciales':(21.78,-72.27),'Palm Beach':(12.57,-70.04),
