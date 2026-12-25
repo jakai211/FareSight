@@ -10,6 +10,7 @@ CODES={'Midtown Manhattan': 'JFK,EWR,LGA', 'Chicago Loop': 'ORD,MDW', 'San Diego
 REGIONS={'Midtown Manhattan': 'US', 'Chicago Loop': 'US', 'San Diego Bayfront': 'US', 'Union Square': 'US', 'Logan Airport': 'US', 'New Orleans': 'US', 'LAX': 'US', 'Washington DC': 'US', 'Nassau': 'BS', 'Orlando': 'US', 'Miami Beach': 'US', 'San Juan': 'PR', 'Cancún': 'MX', 'Montego Bay': 'JM', 'Punta Cana': 'DO', 'Providenciales': 'TC', 'Palm Beach': 'AW', 'Myrtle Beach': 'US', 'Santorini': 'GR', 'Corfu': 'GR', 'Grindelwald': 'CH', 'Andermatt': 'CH', 'Tokyo': 'JP', 'Waikiki': 'US', 'London': 'GB', 'Paris': 'FR', 'Rome': 'IT', 'Barcelona': 'ES', 'Las Vegas Strip': 'US', 'Negril': 'JM', 'Kahului': 'US', 'Liberia': 'CR', 'Playa del Carmen': 'MX', 'Hamilton': 'BM'}
 # City centers for bounding public hotel searches. Coordinates are approximate.
 EXTRA={
+ 'Freeport, Grand Bahama':('BS',26.53,-78.68,'FPO'),
  'Newark':('US',40.736,-74.173,'EWR,JFK,LGA'), 'Philadelphia':('US',39.95,-75.16,'PHL'),
  'Boston':('US',42.36,-71.06,'BOS'), 'Dallas':('US',32.78,-96.8,'DFW,DAL'),
  'Houston':('US',29.76,-95.37,'IAH,HOU'), 'Seattle':('US',47.61,-122.33,'SEA'),

@@ -162,7 +162,7 @@ def view(s,w,run=None):
         result['health'].update(flights=flights.connected(),flightLimit=os.getenv('FLIGHT_MONTHLY_CALLS','0'),guides=bool(os.getenv('RESEARCH_CONTACT')))
         if run:
             result['health']['flightCalls']=read(run,'flight-meter:'+day()[:7]) or 0
-        result['trips']=[dict(t,searchDefaults=market.defaults(t,w['knowledge']),outlooks=reports(t),plans=plans(t) if DEMO else []) for t in w['trips']]
+        result['trips']=[dict(t,searchDefaults=market.defaults(t,w['knowledge']+public_records(w)),outlooks=reports(t),plans=plans(t) if DEMO else []) for t in w['trips']]
     elif email:
         for t in w['trips']:
             if t['email']==email:
@@ -457,6 +457,28 @@ def market_search(r:Request,data:dict):
         t['searches']=[result]+t.get('searches',[])[:9]
         write(run,space(current),w)
         return dict(searches=t['searches'],calls=read(run,'flight-meter:'+day()[:7]) or 0)
+
+
+@app.post('/api/returns')
+def return_times(r:Request,data:dict):
+    ref=data.get('ref')
+    def authorized(run):
+        s=session(run,r)
+        check(s.get('agent'))
+        w=read(run,space(s))
+        t=find_trip(w,s,data.get('id'))
+        check('Flights' not in w['settings'].get('disabled',[]) and flights.connected(),'Flight search unavailable.',409)
+        latest=next(iter(t.get('searches',[])),{})
+        check(isinstance(ref,str) and ref and any(row.get('returnRef')==ref for row in latest.get('air',{}).get('rows',[])),
+              'Select an outbound from the latest search.',409)
+    with database() as run:
+        authorized(run)
+        saved=read(run,'air:leg:'+ref)
+        check(saved and saved['until']>time.time(),'Refresh the flight search to check return times.',409)
+    result=market.fetch(saved['params'])
+    with database() as run:
+        authorized(run)
+        return dict(result,calls=read(run,'flight-meter:'+day()[:7]) or 0)
 
 
 def number(value):

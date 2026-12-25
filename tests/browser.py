@@ -108,7 +108,7 @@ def run(browser,width):
         assert fields['origin']=='EWR,JFK,LGA'
         result=dict(start='2027-11-06',end='2027-11-13',ages=[8,12],party=4,origin='EWR',arrival='NAS',area='Nassau',
                     air=dict(checked='2026-12-22T22:30',rows=[dict(title='Test flight',total=800,origin='EWR',arrival='NAS',depart='2027-11-06 09:00',land='2027-11-07 13:00',stops=1),
-                        dict(title='Nonstop flight',total=920,origin='JFK',arrival='NAS',depart='2027-11-06 09:00',land='2027-11-06 13:00',stops=0)]),
+                        dict(title='Nonstop flight',returnRef='sample',total=920,origin='JFK',arrival='NAS',depart='2027-11-06 09:00',land='2027-11-06 13:00',stops=0)]),
                     stay=dict(checked='2026-12-22T22:30',rows=[dict(title='Private test provider',total=1600,taxes=True)]))
         route.fulfill(json=dict(calls=2,searches=[result]))
     page.route('**/api/market',example)
@@ -117,6 +117,9 @@ def run(browser,width):
     expect(page.locator('#rateTotal')).to_contain_text('after check-in')
     page.locator('[data-filter=direct]').check()
     expect(page.locator('#rateTotal')).to_contain_text('2,520')
+    page.route("**/api/returns",lambda r:r.fulfill(json=dict(calls=3,rows=[dict(title="Flight home",origin="NAS",arrival="JFK",depart="2027-11-13 13:00",land="2027-11-13 17:00",total=920)])))
+    button("Check return flights · up to 1 search")
+    expect(page.locator("#returnTimes")).to_contain_text("2027-11-13 13:00")
     page.locator('[data-filter=hotel]').fill('no match')
     expect(page.locator('[data-act=combineRates]')).to_be_disabled()
     page.locator('[data-filter=hotel]').fill('')

@@ -21,7 +21,7 @@ locks=[threading.Lock() for _ in range(32)]
 def defaults(t, library):
     b=t['brief']
     dest=b['destination'].removeprefix('The ')
-    matched=next((x for x in library if x['title'] in t['choices'] and x.get('directory')),None)
+    matched=next((x for title in t['choices'] for x in library if x['title']==title and x.get('directory')),None)
     area=matched['area'] if matched and geo.resolve(matched['area']) else dest
     region=matched['destination'] if matched else dest
     arrival={'Maui':'OGG','Corfu':'CFU','Tokyo':'HND,NRT','Grindelwald':'ZRH','Andermatt':'ZRH',
@@ -42,6 +42,8 @@ def text(s):
 
 
 def flight_rows(body,params):
+    inbound='departure_token' in params
+    origin,arrival,day=(params['arrival_id'],params['departure_id'],params['return_date']) if inbound else (params['departure_id'],params['arrival_id'],params['outbound_date'])
     rows=[]
     for k in ('best_flights','other_flights'):
         for item in body.get(k) or []:
@@ -49,13 +51,13 @@ def flight_rows(body,params):
                 legs=item['flights']
                 first,last=legs[0],legs[-1]
                 start,end=first['departure_airport'],last['arrival_airport']
-                if (start['id'] not in params['departure_id'].split(',') or end['id'] not in params['arrival_id'].split(',')
-                        or not start['time'].startswith(params['outbound_date']) or not price(item['price'])):
+                if (start['id'] not in origin.split(',') or end['id'] not in arrival.split(',')
+                        or start['time'][:10]!=day or not price(item['price'])):
                     continue
-                if end['time'][:10]<params['outbound_date'] or end['time'][:10]>=params['return_date']:
+                if end['time'][:10]<day or (not inbound and end['time'][:10]>=params['return_date']):
                     continue
                 if item.get('currency','USD')!='USD':continue
-                rows.append(dict(total=item['price'],minutes=item.get('total_duration') if price(item.get('total_duration')) else None,origin=start['id'],arrival=end['id'],
+                rows.append(dict(_leg=item.get('departure_token') if not inbound else None,total=item['price'],minutes=item.get('total_duration') if price(item.get('total_duration')) else None,origin=start['id'],arrival=end['id'],
                     depart=text(start['time']),land=text(end['time']),stops=len(legs)-1,
                     title=' / '.join(text(l.get('flight_number') or l.get('airline')) for l in legs)[:140]))
             except (IndexError,TypeError,KeyError,AttributeError):
@@ -119,7 +121,7 @@ def hotel_rows(body,center):
 
 def fetch(params,center=None,fresh=False):
     digest=hashlib.sha256(json.dumps(params,sort_keys=True).encode()).hexdigest()
-    key='air:market:v3:'+digest
+    key='air:market:v4:'+digest
     with locks[int(digest[:2],16)%len(locks)]:
         with database() as run:
             old=read(run,key)
@@ -144,6 +146,13 @@ def fetch(params,center=None,fresh=False):
         except (httpx.HTTPError,TypeError,ValueError,AttributeError):
             return dict(error='No usable response. Try again later.')
         with database() as run:
+            if air:
+                for row in result['rows']:
+                    token=row.pop('_leg',None)
+                    if isinstance(token,str) and 0<len(token)<=8192:
+                        ref=os.urandom(16).hex()
+                        row['returnRef']=ref
+                        write(run,'air:leg:'+ref,dict(params=dict(params,departure_token=token),until=time.time()+1800))
             write(run,key,dict(result=result,until=time.time()+(1800 if result['rows'] else 300)))
         return result
 
@@ -347,8 +356,13 @@ def estimates(b,offers,disabled):
         return {}
     flights=[r for r in s['air'].get('rows',[]) if r['land'][:10]==s['start'] and
              ('Nonstop' not in b.get('required','') or not r['stops'])]
-    if not flights:return {}
     from research_plan import normalized
+    for offer in offers:
+        name=normalized(offer['title'])
+        if not name or offer['style'] not in ('hotel','resort'):continue
+        photo=next((h for h in s['stay'].get('rows',[]) if h.get('photos') and normalized(h['title'])==name),None)
+        if photo:offer['photos']=photo['photos']
+    if not flights:return {}
     from engine import candidates
     from services import contains_price
     known={normalized(o['title']) for o in picks}
@@ -359,7 +373,7 @@ def estimates(b,offers,disabled):
         if kind.title() in disabled:continue
         features=h.get('features',[])
         tags=[tag for label,tag in [('adults only','adult'),('kid-friendly','family'),('all inclusive','inclusive'),
-                                    ('all-inclusive','inclusive'),('beachfront','beach')] if label in features]
+                                    ('all-inclusive','inclusive'),('beachfront','beach'),('water park','water'),('waterpark','water')] if label in features]
         if 'adult' in tags and b['ages'].lower()!='adults only':continue
         item=dict(title=h['title'],destination=b['destination'],area=criteria['area'],style=kind,public=True,
                   tags=tags,notes=('Beachfront. ' if 'beach' in tags else '')+'Found for your dates. Verify room type and availability.')
@@ -371,7 +385,7 @@ def estimates(b,offers,disabled):
     for item in picks:
         matches=[h for h in s['stay'].get('rows',[]) if h['taxes'] and normalized(h['title']) and normalized(h['title'])==normalized(item['title'])]
         if not matches:continue
-        item['photos']=min(matches,key=lambda h:h['total']).get('photos',[])
+        if not item.get('photos'):item['photos']=min(matches,key=lambda h:h['total']).get('photos',[])
         amount=round(min(h['total'] for h in matches)+min(f['total'] for f in flights),2)
         over=bool(b.get('budget') and amount>float(b['budget']))
         if over and (b.get('strict')=='Strict' or amount>float(b['budget'])+float(b.get('margin') or 500)):

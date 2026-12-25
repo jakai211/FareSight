@@ -24,6 +24,9 @@ def public_records(w):
     # Unpriced additions are separate from the demo's sample rate table.
     if not DEMO:
         for dest,area,title,style,tags,notes,url in [
+          ('Bahamas','Freeport, Grand Bahama','Viva Fortuna Beach by Wyndham','resort','family beach inclusive',
+           'All-inclusive beachfront resort with water sports. Water park unconfirmed. Fly to Freeport (FPO).',
+           'https://www.wyndhamhotels.com/trademark/freeport-bahamas/viva-fortuna-beach-a-trademark-all-inclusive'),
           ('Aruba','Palm Beach','Hotel Riu Palace Antillas','resort','adult beach inclusive romance',
            'Adults-only beachfront resort on Palm Beach with a 24-hour all-inclusive plan.',
            'https://www.riu.com/en/hotel/aruba/palmbeach/hotel-riu-palace-antillas'),

@@ -132,7 +132,8 @@ def choices(b,library,disabled):
                 from geography import AIRPORTS
                 place=AIRPORTS.get(arrival)
                 fare=round(air*int(b['party']),2)
-                if (not place or fare>=float(b['budget']) or 'Hotel' in disabled or
+                if (b.get('required','').replace('Nonstop','').strip() or b.get('priority') in ('Beach','Water park','All-inclusive') or
+                        not place or fare>=float(b['budget']) or 'Hotel' in disabled or
                         b['style'].lower() not in ('','flexible','hotel','resort') or
                         arrival in b.get('location',{}).get('codes',[])):continue
                 options.append(dict(origin=code,arrival=arrival,destination=place['city']+', '+place['country'],
@@ -142,6 +143,8 @@ def choices(b,library,disabled):
             for o in library:
                 if not o.get('directory') or o['destination']!=dest:
                     continue
+                if real and b.get('priority')=='Water park' and 'water' not in o['tags']:continue
+                if arrival=='NAS' and o['area']=='Freeport, Grand Bahama':continue
                 if arrival in ('HNL','OGG') and o['area']!=('Maui' if arrival=='OGG' else 'Waikiki'):
                     continue
                 if arrival in ('JTR','CFU') and o['area']!=('Santorini' if arrival=='JTR' else 'Corfu'):

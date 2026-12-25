@@ -1029,3 +1029,49 @@ class Workflow(unittest.TestCase):
             self.assertTrue(r['items'][0]['airportSearch'])
             self.assertFalse(flights.choices(dict(b,budget='999'),[],[])['items'])
             self.assertFalse(flights.choices(b,[],['Hotel'])['items'])
+
+    def test_return_times_private_and_cached(self):
+        from unittest.mock import patch
+        import market
+        self.lead()
+        key=self.role('agent')['trips'][0]['id']
+        def row(a,b,day):
+            return dict(price=810,flights=[dict(departure_airport=dict(id=a,time=day+' 08:00'),
+                    arrival_airport=dict(id=b,time=day+' 12:00'),flight_number='FS 102')])
+        with patch.dict(os.environ,SERPAPI_KEY='fixture',FLIGHT_MONTHLY_CALLS='10'),patch.object(market.httpx,'get') as get:
+            get.return_value.json.return_value=dict(best_flights=[dict(row('EWR','NAS',BRIEF['start']),departure_token='provider-token')])
+            out=self.post('market',id=key,origin='EWR',arrival='NAS',scope='Flights')
+            self.assertNotIn('provider-token',str(out))
+            ref=out['searches'][0]['air']['rows'][0]['returnRef']
+            self.post('returns',409,id=key,ref='invalid')
+            get.return_value.json.return_value=dict(other_flights=[row('NAS','EWR',BRIEF['start']),row('NAS','EWR',BRIEF['end']),row('NAS','BOS',BRIEF['end'])])
+            home=self.post('returns',id=key,ref=ref)
+            self.assertEqual(get.call_args.kwargs['params']['departure_token'],'provider-token')
+            self.assertEqual(len(home['rows']),1)
+            self.assertEqual(home['rows'][0]['depart'][:10],BRIEF['end'])
+            self.assertTrue(self.post('returns',id=key,ref=ref)['cached'])
+            self.role('client')
+            self.post('returns',403,id=key,ref=ref)
+            self.assertEqual(get.call_count,2)
+
+    def test_family_all_inclusive_freeport(self):
+        import services,market,store
+        from unittest.mock import patch
+        with patch.object(services,'DEMO',False),patch.object(store,'DEMO',False):
+            hotels=services.public_records(dict(settings={},knowledge=[]))
+            result=candidates(hotels,dict(BRIEF,required='All inclusive, Family friendly'))
+            self.assertEqual(result[0]['title'],'Viva Fortuna Beach by Wyndham')
+            self.assertNotIn('water',result[0]['tags'])
+            self.assertEqual(market.defaults(dict(brief=BRIEF,choices=[result[0]['title']]),hotels)['arrival'],'FPO')
+
+    def test_property_photo_without_usable_flight(self):
+        from unittest.mock import patch
+        import market
+        url='https://lh3.googleusercontent.com/test'
+        hotel=dict(title='Test Hotel',style='hotel',directory=True,area='Nassau',destination='Bahamas')
+        s=dict(air=dict(rows=[]),stay=dict(rows=[dict(title='Test Hotel',photos=[url],taxes=False)]))
+        other=dict(hotel,title='Different Hotel')
+        with patch.object(market,'connected',return_value=True),patch.object(market,'search',return_value=s):
+            self.assertEqual(market.estimates(BRIEF,[hotel,other],[]),{})
+            self.assertEqual(hotel['photos'],[url])
+            self.assertNotIn('photos',other)

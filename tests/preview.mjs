@@ -10,6 +10,18 @@ globalThis.localStorage=globalThis.sessionStorage={getItem:k=>saved[k],setItem:(
 const AsyncFunction=Object.getPrototypeOf(async()=>{}).constructor
 const source=fs.readFileSync(process.argv[2]+'/site.js','utf8')
 await new AsyncFunction('assert',source+`
+await ask("I want to take my family of four to the Bahamas for a week in November 2027. We're flying from Newark, my kids are 7 and 12, and we'd love an all-inclusive resort with a water park. Our budget is $5,000.")
+assert.equal(draft.brief.party,'4')
+assert.deepEqual(partyState(draft.brief).ages,['7','12'])
+assert.equal(partyState(draft.brief).adults,2)
+assert.equal(draft.brief.priority,'Water park')
+assert(!draft.brief.required.includes('All inclusive'))
+assert(draft.brief.preferInclusive)
+const familyRanking=ranked([{title:'Hotel',tags:[],estimate:{amount:3100}},{title:'Slides',tags:['water','family']}],draft.brief)
+assert.equal(familyRanking[0].title,'Slides')
+const compact=estimate({estimate:{amount:4709,checked:'2026-12-25T01:37'}})
+assert(compact.includes('flights + stay')&&!compact.includes('2026')&&!compact.includes('everyone'))
+draft={brief:{},history:[],choices:[]}
 await ask("My wife and I want an adults-only, all-inclusive honeymoon in Aruba from March 13–20, 2027, flying from Newark. We want a beachfront resort, romantic atmosphere and a total budget of $5,000.")
 assert.deepEqual(draft.brief.required.split(', ').sort(),['Adults only','All inclusive','Beachfront'])
 await ask("Two adults flying from Newark to Orlando, Florida, March 13–20, 2027. Hotel and flights with a total budget of $3,000.")
