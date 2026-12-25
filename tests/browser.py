@@ -12,7 +12,7 @@ import re
 from playwright.sync_api import sync_playwright, expect
 
 
-def run(browser,width):
+def run(browser,width,check_range=False):
     page=browser.new_page(viewport=dict(width=width,height=900))
     page.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://127.0.0.1:8477/') else r.abort())
     errors=[]
@@ -66,6 +66,26 @@ def run(browser,width):
     enter('start',str(date.today()+timedelta(days=90)))
     enter('end',str(date.today()+timedelta(days=97)))
     enter('budget','6000')
+    if check_range:
+        def prices(route):
+            response=route.fetch()
+            rows=response.json()
+            for row in rows:
+                row['estimate']=dict(amount=4300,high=4900,checked='2026-12-25T01:37')
+            route.fulfill(response=response,json=rows)
+        page.route('**/api/options',prices)
+        button('Find options')
+        card=page.locator('.resultCard').first
+        expect(card).to_contain_text('$4,300 – $4,900')
+        expect(card).to_contain_text('Estimated flights + stay for 4')
+        expect(card).not_to_contain_text('01:37')
+        expect(card).not_to_contain_text('reported hotel taxes')
+        assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
+        button('Details')
+        expect(page.locator('main')).to_contain_text('reported hotel taxes')
+        assert not errors,errors
+        page.close()
+        return
     button('Find options')
     page.locator('.routeTabs').get_by_role('button',name='JFK',exact=True).click()
     button('Explore Orlando')
@@ -211,6 +231,7 @@ if __name__=='__main__':
                 browser=p.chromium.launch()
                 for width in [1366,390]:
                     run(browser,width)
+                    run(browser,width,check_range=True)
                     verify_screen(browser,width)
                 browser.close()
         finally:

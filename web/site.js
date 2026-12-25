@@ -299,7 +299,7 @@ function retainDates(b,offers){
  const key=JSON.stringify([b.origin,b.destination,b.party,b.ages,b.rooms,b.seating,b.required,b.style,b.budget,b.strict,b.margin,b.extras])
  if(draft.dateKey!==key){draft.dateKey=key;draft.dates=[]}
  draft.dates=(draft.dates||[]).filter(r=>r.until>Date.now()&&(r.start!==b.start||r.end!==b.end))
- for(const o of offers)if(o.estimate)draft.dates.push({title:o.title,start:b.start,end:b.end,amount:o.estimate.amount,until:Date.now()+1800000})
+ for(const o of offers)if(o.estimate)draft.dates.push({title:o.title,start:b.start,end:b.end,amount:o.estimate.amount,high:o.estimate.high,until:Date.now()+1800000})
 }
 function dateGraph(){
  const rows=(draft.dates||[]).filter(r=>r.until>Date.now())
@@ -307,7 +307,7 @@ function dateGraph(){
  if(!name)return ''
  const options=rows.filter(r=>r.title===name.title&&Date.parse(r.end)-Date.parse(r.start)===Date.parse(name.end)-Date.parse(name.start)).sort((x,y)=>x.start.localeCompare(y.start))
  const low=Math.min(...options.map(o=>o.amount)),high=Math.max(...options.map(o=>o.amount))
- return `<section class="panel"><h3>${esc(name.title)} · flights + stay</h3><small>Estimates from this session. Select dates to review and recheck.</small>${options.map(x=>`<div><meter min="0" max="${high}" value="${x.amount}" aria-label="Estimated party total"></meter>${btn(esc(x.start+' – '+x.end)+' · '+cash(x.amount)+(x.amount===low?' · Lowest checked':''),'pickDates','soft',x.start+'|'+x.end)}</div>`).join('')}</section>`
+ return `<section class="panel"><h3>${esc(name.title)} · flights + stay</h3><small>Bars compare the lowest estimates for each stay. Select dates to recheck.</small>${options.map(x=>`<div><meter min="0" max="${high}" value="${x.amount}" aria-label="Estimated party total"></meter>${btn(esc(x.start+' – '+x.end)+' · '+estimateLabel(x)+(x.amount===low?' · Lowest checked':''),'pickDates','soft',x.start+'|'+x.end)}</div>`).join('')}</section>`
 }
 
 function dateChoices(b){
@@ -603,11 +603,17 @@ function normalizeDates(b){
  if(b.destination.toLowerCase()==='palm beach')throw Error('Palm Beach, Aruba or Palm Beach, Florida? Select a location.')
 }
 
+function estimateLabel(r){
+ const usd=n=>Number(n).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:Number.isInteger(n)?0:2})
+ return usd(r.amount)+(r.high>r.amount?' – '+usd(r.high):'')
+}
 function estimate(o,detail=false){
  const r=o.estimate
  if(!r)return '<small>Pricing on request</small>'
- const note=detail?`<small>For your group, including reported hotel taxes. Meals, transfers, bags and activities are only covered if included in the rate. ${+draft.brief.rooms>1?'Rooms priced separately. Confirm availability together. ':''}Your advisor confirms the final price.</small>`:''
- return `<div class="tripEstimate"><strong>${cash(r.amount)}</strong> est. · flights + stay${r.above?' · Above budget':''}</div>${note}`
+ const b=draft.brief
+ const warning=r.above?'Above budget':+b.budget>0&&r.high>+b.budget?'Some options above budget':''
+ const note=detail?`<small>${r.high>r.amount?'Lowest and highest matching combinations for your dates. ':''}Includes round-trip flights, lodging and reported hotel taxes. Meals, transfers, bags and activities may cost extra. ${+b.rooms>1?'Rooms priced separately. Confirm availability together. ':''}Your advisor confirms the final price.</small>`:''
+ return `<div class="tripEstimate"><strong>${estimateLabel(r)}</strong>Estimated flights + stay for ${+b.party||'your group'}${warning?'<br>'+warning:''}</div>${note}`
 }
 function options(){
   return `<div class="row"><h2>Trip options</h2>${btn('Edit details','edit','soft')}</div>

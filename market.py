@@ -381,15 +381,25 @@ def estimates(b,offers,disabled):
             offers.append(item)
             picks.append(item)
             known.add(key)
+    budget=float(b.get('budget') or 0)
+    margin=0 if b.get('strict')=='Strict' else float(b.get('margin') or 500)
+    ceiling=budget+margin if budget else None
     estimates={}
     for item in picks:
         matches=[h for h in s['stay'].get('rows',[]) if h['taxes'] and normalized(h['title']) and normalized(h['title'])==normalized(item['title'])]
         if not matches:continue
         if not item.get('photos'):item['photos']=min(matches,key=lambda h:h['total']).get('photos',[])
-        amount=round(min(h['total'] for h in matches)+min(f['total'] for f in flights),2)
-        over=bool(b.get('budget') and amount>float(b['budget']))
-        if over and (b.get('strict')=='Strict' or amount>float(b['budget'])+float(b.get('margin') or 500)):
+        # Distinct property IDs can share a display name. Don't combine their rates.
+        if len({h['token'] for h in matches if h.get('token')})>1:continue
+        totals={round(h['total']+f['total'],2) for h in matches for f in flights}
+        if ceiling is not None:
+            totals={total for total in totals if total<=ceiling}
+        if not totals:
             estimates[item['title']]=None
-        else:
-            estimates[item['title']]=dict(amount=amount,above=over,checked=s['stay']['checked'])
+            continue
+        low,high=min(totals),max(totals)
+        result=dict(amount=low,above=bool(budget and low>budget),checked=s['stay']['checked'])
+        if high>low:
+            result['high']=high
+        estimates[item['title']]=result
     return estimates

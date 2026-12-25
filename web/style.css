@@ -468,3 +468,4 @@ img.photo{display:block;width:100%;object-fit:cover}
 #returnTimes p{border-top:1px solid var(--line);padding-top:10px}
 
 .tripEstimate{font-size:.85rem;line-height:1.4;margin:.35rem 0 .55rem;font-variant-numeric:tabular-nums}
+.tripEstimate strong{display:block;font-size:1rem;line-height:1.35;overflow-wrap:anywhere}

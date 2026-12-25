@@ -1092,3 +1092,28 @@ class Workflow(unittest.TestCase):
             self.assertNotIn(url,str(self.post('options',brief=BRIEF)))
             self.send('settings',propertyPhotos=True)
             self.assertEqual(self.post('options',brief=BRIEF)[0]['photos'],[url])
+
+    def test_group_range_from_matching_combinations(self):
+        from unittest.mock import patch
+        import market
+        b=dict(BRIEF,budget='4500',margin='500')
+        h=dict(title='Grand Hyatt Baha Mar',taxes=True,total=3100,token='private')
+        a=dict(total=1200,land=b['start']+' 13:00',stops=0)
+        stay=[h,dict(h,total=3200),dict(h,total=100,taxes=False),dict(h,title='Other hotel',total=199)]
+        air=[a,dict(a,total=1700),dict(a,total=100,land=b['end']),dict(a,total=9999),dict(a,total=1000,stops=1)]
+        s=dict(start=b['start'],air=dict(rows=air),stay=dict(checked='today',rows=stay))
+        with patch.object(market,'connected',return_value=True),patch.object(market,'search',return_value=s) as search:
+            def result(**change):
+                items=self.post('options',brief=dict(b,**change))
+                return next(o for o in items if o['title']==h['title'])
+            self.assertEqual(result()['estimate'],dict(amount=4100,high=4900,above=False,checked='today'))
+            search.assert_called_once()
+            self.assertEqual(result(strict='Strict')['estimate']['high'],4400)
+            self.assertEqual(result(required='Nonstop')['estimate']['amount'],4300)
+            self.assertTrue(result(budget='4000')['estimate']['above'])
+            self.assertEqual(result(margin='0')['estimate']['high'],4400)
+            stay[:]=[h,h]
+            air[:]=[a,a]
+            self.assertNotIn('high',result()['estimate'])
+            stay.append(dict(h,token='different',total=3300))
+            self.assertNotIn('estimate',result())
