@@ -146,7 +146,7 @@ def view(s,w,run=None):
     w=scoped(s,w)
     email=s.get('email','')
     import geography
-    result=dict(airportIndex=len(geography.AIRPORTS),atlas=atlas.PATH.is_file(),geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],uploads=DEMO and w['settings']['uploads']),
+    result=dict(airportIndex=len(geography.AIRPORTS),atlas=atlas.PATH.is_file(),geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],propertyPhotos=w['settings'].get('propertyPhotos',True),uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
                 favorites=w['favorites'].get(email,[]),ai=any(enabled(k) for k in ('','BACKUP_')),
                 library=[visible(e) for e in public_records(w)],
@@ -407,7 +407,7 @@ def options(r:Request,data:dict):
             unique[key].pop('total',None)
         else:
             unique[key]=visible(item,s.get('agent',False))
-            if w['settings'].get('propertyPhotos') and item.get('photos'):
+            if w['settings'].get('propertyPhotos',True) and item.get('photos'):
                 unique[key]['photos']=item['photos']
     for item in list(unique.values()):
         name=item['title']

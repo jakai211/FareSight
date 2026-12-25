@@ -1075,3 +1075,20 @@ class Workflow(unittest.TestCase):
             self.assertEqual(market.estimates(BRIEF,[hotel,other],[]),{})
             self.assertEqual(hotel['photos'],[url])
             self.assertNotIn('photos',other)
+
+    def test_property_photos_default_and_opt_out(self):
+        from unittest.mock import patch
+        import market
+        url='https://lh3.googleusercontent.com/p/stay'
+        self.assertTrue(self.initial['settings']['propertyPhotos'])
+        def attach(brief,offers,disabled):
+            for o in offers:o['photos']=[url]
+            return {}
+        with patch.object(market,'estimates',side_effect=attach):
+            self.assertEqual(self.post('options',brief=BRIEF)[0]['photos'],[url])
+            self.role('agent')
+            self.send('settings',propertyPhotos=False)
+            self.assertFalse(self.get()['settings']['propertyPhotos'])
+            self.assertNotIn(url,str(self.post('options',brief=BRIEF)))
+            self.send('settings',propertyPhotos=True)
+            self.assertEqual(self.post('options',brief=BRIEF)[0]['photos'],[url])
