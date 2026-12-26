@@ -107,6 +107,28 @@ function cardReason(o,b){
    b.purpose==='Family'&&tags.includes('family')?'Family pick':o.why
  return [context,b.preferInclusive?(tags.includes('inclusive')?'All-inclusive':'Meal plan unconfirmed'):'',o.notes?.split(/(?<=[.!?])\s/)[0]].filter(Boolean).join(' · ')
 }
+// Airport timestamps are already local. Keep them in the supplier's time zone.
+function travelDay(iso,year=true){
+ const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+ const month=match&&'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[+match[2]-1]
+ return month?month+' '+Number(match[3])+(year?', '+match[1]:''):iso
+}
+function scheduleLine(label,value){
+ return `<small class="scheduleLine"><b>${esc(label)}</b><span>${esc(value)}</span></small>`
+}
+function travelDates(b){
+ return scheduleLine('Departure',travelDay(b.start))+scheduleLine('Return',travelDay(b.end))
+}
+function outboundSchedule(r,end){
+ const start=r.depart.slice(0,10)
+ const times=travelDay(start,false)+' · '+r.depart.slice(11,16)+' → '+r.land.slice(11,16)
+ const duration=r.minutes?Math.floor(r.minutes/60)+'h '+r.minutes%60+'m':''
+ const stops=r.stops===0?'Nonstop':r.stops===1?'1 stop':r.stops+' stops'
+ return scheduleLine('Departure',times)+
+   (nextDay(r)?'<em>Arrives '+esc(travelDay(r.land.slice(0,10)))+' · overnight</em>':'')+
+   scheduleLine('Return',travelDay(end,end.slice(0,4)!==start.slice(0,4))+' · time pending')+
+   scheduleLine('Flight',[duration,stops].filter(Boolean).join(' · '))
+}
 function flightSummary(r){
  return [r.route,r.stops?r.stops+' stop'+(r.stops===1?'':'s'):'Nonstop',r.minutes?Math.floor(r.minutes/60)+'h '+r.minutes%60+'m':'',r.overnight?'Arrives later than check-in day':''].filter(Boolean).join(' · ')
 }
@@ -119,9 +141,9 @@ function planOverview(t){
    const same=first&&r&&first.property===r.property
    const delta=same?first.subtotal-r.subtotal:0
    const stored=t.searches?.findIndex(s=>s.start===start&&s.end===end&&s.suggestion?.property===r?.property&&s.suggestion?.subtotal===r?.subtotal)
-   return `<article><small>${offset?'Alternate dates':'Requested dates'} · ${esc(start)} – ${esc(end)}</small>
+   return `<article><b>${offset?'Alternate dates':'Requested dates'}</b>${travelDates({start,end})}
     ${r?`<h3>${esc(r.property)}</h3><b>${r.matched?'Requested property':'Different hotel · verify fit'}</b>
-     <p>${esc(flightSummary(r))}</p><p>${r.premium?cash(r.premium)+' above the cheapest flight. Check the trade-off in travel time.':'Lowest returned fare.'}</p>
+     ${scheduleLine('Flight',flightSummary(r))}<p>${r.premium?cash(r.premium)+' above the cheapest flight. Check the trade-off in travel time.':'Lowest returned fare.'}</p>
      <p>Flights + stay <b>${cash(r.subtotal)}</b>${offset&&same?' · '+cash(Math.abs(delta))+(delta>=0?' less':' more')+' than requested dates':''}</p>
      ${r.total?`<p>Planning total <b>${cash(r.total)}</b> including ${cash(r.allowance)} in allowances. ${+t.brief.budget?cash(Math.abs(+t.brief.budget-r.total))+(+t.brief.budget<r.total?' over budget':' left') :''}</p>`:''}
      ${stored>=0?btn('Inspect rates','inspectRates','soft',stored):''}`:empty(esc(error||'No flight and hotel pair returned. Try a different airport or hotel.'))}
@@ -617,7 +639,7 @@ function estimate(o,detail=false){
 }
 function options(){
   return `<div class="row"><h2>Trip options</h2>${btn('Edit details','edit','soft')}</div>
-    <div class="notice"><b>${esc(draft.brief.destination)} · ${esc(draft.brief.party)} travelers</b><br>${esc(draft.brief.start)} – ${esc(draft.brief.end)}
+    <div class="notice"><b>${esc(draft.brief.destination)} · ${esc(draft.brief.party)} travelers</b>${travelDates(draft.brief)}
     <p>Pick up to four ideas. ${draft.results.some(o=>o.estimate)?'Estimates cover round-trip flights and lodging for your group. See Details for exclusions. ':''}Your advisor confirms pricing by phone or email.</p></div>
     ${draft.flights&&!draft.first?btn("Optional destinations ↓","showFlights","soft"):""}<small class="photoNote">Hotel photos appear when available. ${credits}</small>
     ${draft.first?btn('← Return to '+esc(draft.first.brief.destination),'firstChoice','soft'):''}
@@ -905,7 +927,7 @@ function flightIdeas(){
  const cards=[...destinations.values()].map(o=>`<article class="route">
    <div class="overline">${esc(o.origin)} → ${esc(o.arrival)} · Round trip</div>
    <h3>${esc(o.destination)}</h3><p>${esc(o.title)}</p><small>${esc((o.tags||[]).map(k=>tripThemes[k]?.[1]).filter(Boolean).slice(0,2).join(' · '))}</small>
-   <small>${esc(b.start)} – ${esc(b.end)}${Number.isInteger(o.stops)?' · '+(o.stops?o.stops+' stop(s)':'Nonstop'):''}</small>
+   ${travelDates(b)}${Number.isInteger(o.stops)?scheduleLine('Flight',o.stops?o.stops+(o.stops===1?' stop':' stops'):'Nonstop'):''}
    ${btn('Explore '+esc(o.destination),'useRoute','soft',r.items.indexOf(o))}</article>`).join('')
  return group('Optional destinations · Flights first',`<p>From ${esc(b.origin)} for ${esc(b.party)} travelers. We start with lower airfares. Your advisor checks the full trip against your budget.</p>
    <div class="routeTabs">${tabs}</div><p><small>${label}${r.partial?' Some airport searches were unavailable.':''}</small></p>
@@ -1120,7 +1142,7 @@ function searchPanel(t){
    '<small class="wide">Use airport codes separated by commas. Confirm the proposed airports and hotel area before searching. One flight search and one hotel search per distinct room occupancy. Matching results are reused for 30 minutes. No names or contact details.</small>',
    'Check live rates'):empty('Live rates are off. Configure SerpApi on the server. You can still compare supplier offers below.')
  return watchPanel(t)+panel('Live rate search',
-  '<p>'+esc(t.brief.start)+' – '+esc(t.brief.end)+' · '+esc(t.brief.party)+' travelers</p>'+controls+
+  travelDates(t.brief)+scheduleLine('Travelers',t.brief.party)+controls+
   '<p role="status" class="marketStatus"></p><div class="marketResults">'+searchResults(t)+'</div>')
 }
 function searchResults(t){
@@ -1176,18 +1198,20 @@ function rateRows(s,current){
  const sections=['air','stay'].map(key=>{
    const res=s[key],air=key==='air'
    if(!res)return ''
-   const label='<h3>'+(air?'Round-trip airfare':'Full stay')+'</h3>'+(air?'<p>Fly out '+esc(s.start)+' · Return '+esc(s.end)+'</p><small>Times below are local to each airport.</small>':'')
+   const label='<h3>'+(air?'Round-trip airfare':'Full stay')+'</h3>'+(air?'<small>Local airport times · 24-hour clock</small>':scheduleLine('Check-in',travelDay(s.start))+scheduleLine('Check-out',travelDay(s.end)))
    if(res.error)return '<div>'+label+empty(esc(res.error))+'</div>'
    const i=res.insights||{}
    return '<div class="ratePane" data-type="'+key+'">'+label+'<small>Google '+(air?'Flights':'Hotels')+' via SerpApi · '+date(res.checked)+(res.cached?' · cached':'')+'</small>'+
-   (i.low?'<p>Lowest observed route price '+cash(i.low)+' on '+esc(i.day)+' · '+i.samples+' observations</p>':'')+
-   (i.typical?'<p>Typical route range '+i.typical.map(cash).join(' – ')+'</p>':'')+
+   (i.low?'<p><b>Lowest observed route price</b> '+cash(i.low)+' on '+esc(i.day)+' · '+i.samples+' observations</p>':'')+
+   (i.typical?'<p><b>Typical route range</b> '+i.typical.map(cash).join(' – ')+'</p>':'')+
    (current&&res.rows.length?'<select aria-label="Sort '+(air?'flights':'hotels')+'" data-filter="order"><option>Price</option>'+(air?'<option>Duration</option><option>Stops</option>':'<option>Rating</option>')+'</select>'+rateTools(res.rows,air):'')+'<div class="rateList">'+
    (res.rows.length?res.rows.map((r,index)=>{
      const title=air?r.origin+' → '+r.arrival+' · '+r.title:r.title
-     const note=air?'Outbound · '+r.depart+' → '+r.land+(r.minutes?' · '+Math.floor(r.minutes/60)+'h '+r.minutes%60+'m':'')+' · '+(r.stops===0?'Nonstop':r.stops===1?'1 stop':r.stops+' stops'):(r.taxes?'Includes reported taxes and fees':'Check taxes and fees')+(r.rating?' · '+r.rating+' stars from guests':'')
+     const note=air?outboundSchedule(r,s.end):
+       scheduleLine('Taxes',r.taxes?'Reported taxes and fees included':'Check taxes and fees')+
+       (r.rating?scheduleLine('Guest rating',Number(r.rating).toFixed(1)+' / 5'):'')
      const thumb=!air&&state.settings.propertyPhotos&&r.photos?.length?hotelImage(r,r.photos[0]):''
-     const content=thumb+'<span><b>'+(s.suggestion?.[key]===index?'★ ':'')+esc(title)+'</b><small>'+esc(note)+'</small>'+(air?'<small>Return · '+esc(s.end)+' · time pending</small>':'')+(air&&nextDay(r)?'<em>Arrives next day or later</em>':'')+'</span><strong>'+cash(r.total)+'</strong>'
+     const content=thumb+'<span><b>'+(s.suggestion?.[key]===index?'★ ':'')+esc(title)+'</b>'+note+'</span><strong>'+cash(r.total)+'</strong>'
      return current?'<label class="rateRow"><input type="radio" name="pick'+key+'" value="'+index+'" '+(index===(rateChoice.id===active&&rateChoice.stamp===marketStamp(s)?rateChoice[key]??0:s.suggestion?.[key]??0)?'checked':'')+'>'+content+'</label>':'<div class="rateRow">'+content+'</div>'
    }).join(''):empty('No matching totals returned. Check the area, dates or party.'))+'</div><p class="noRates" hidden>No matches. Try changing the filters.</p>'+(current&&air&&res.rows.length?'<div id="returnTimes"></div>':'')+'</div>'
  }).join('')
@@ -1563,7 +1587,7 @@ async function click(a,v){
         $('.marketStatus').textContent=result.calls+' of '+state.health.flightLimit+' monthly searches used.'
         box.innerHTML=result.error?empty(esc(result.error)):!result.rows.length?empty('No matching returns found. Check with the airline.'):
           '<h3>Return · '+esc(s.end)+'</h3><small>Round-trip totals for this outbound. Review any price difference before drafting.</small>'+
-          result.rows.map(r=>`<p><b>${esc(r.origin)} → ${esc(r.arrival)} · ${esc(r.title)}</b><br>${esc(r.depart)} → ${esc(r.land)}<br>${cash(r.total)} round trip</p>`).join('')
+          result.rows.map(r=>`<p><b>${esc(r.origin)} → ${esc(r.arrival)} · ${esc(r.title)}</b>${scheduleLine('Return',r.depart)}${scheduleLine('Arrival',r.land)}${scheduleLine('Round trip',cash(r.total))}</p>`).join('')
       }catch(err){if(box.dataset.ref===v)box.textContent=err.message}
       return
     }

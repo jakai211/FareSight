@@ -469,3 +469,18 @@ img.photo{display:block;width:100%;object-fit:cover}
 
 .tripEstimate{font-size:.85rem;line-height:1.4;margin:.35rem 0 .55rem;font-variant-numeric:tabular-nums}
 .tripEstimate strong{display:block;font-size:1rem;line-height:1.35;overflow-wrap:anywhere}
+
+small.scheduleLine,.rateRow small.scheduleLine,.route small.scheduleLine{
+ display:grid;grid-template-columns:6.6em minmax(0,1fr);align-items:baseline;gap:.4em;
+ margin:3px 0;font-size:13px;font-weight:400;line-height:1.45;color:var(--ink);
+ font-variant-numeric:tabular-nums;text-transform:none;letter-spacing:normal
+}
+.scheduleLine b{font-weight:700}
+.scheduleLine span{overflow-wrap:break-word}
+.rateRow>span>b{display:block;margin-bottom:5px;font-size:14px}
+.rateRow>strong{white-space:nowrap}
+@media(max-width:540px){
+ .rateRow small.scheduleLine,.route small.scheduleLine{font-size:12px;grid-template-columns:5.8em minmax(0,1fr)}
+ .rateRow:has(img.photo) small.scheduleLine{display:block}
+ .rateRow:has(img.photo) small.scheduleLine b{margin-right:.45em}
+}
