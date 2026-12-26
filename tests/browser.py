@@ -119,6 +119,8 @@ def run(browser,width,check_range=False):
             page.locator('#deskJump').select_option(key)
         else:
             page.locator('[data-act=desk][data-value='+key+']').click()
+    expect(page.locator('.nextAction')).to_be_visible()
+    expect(page.locator('#desk-Brief .tripFacts').first).to_contain_text('2 adults · 2 children')
     inquiry('Research')
     expect(page.locator('#desk-Research')).to_be_visible()
     inquiry('Rates')
@@ -143,10 +145,17 @@ def run(browser,width,check_range=False):
     assert first.locator('.scheduleLine span').first.evaluate("e=>e.clientHeight<=Math.ceil(parseFloat(getComputedStyle(e).lineHeight))")
     page.locator('[data-filter=direct]').check()
     expect(page.locator('#rateTotal')).to_contain_text('2,520')
-    page.route("**/api/returns",lambda r:r.fulfill(json=dict(calls=3,rows=[dict(title="Flight home",origin="NAS",arrival="JFK",depart="2027-11-13 13:00",land="2027-11-13 17:00",total=920)])))
+    page.route("**/api/returns",lambda r:r.fulfill(json=dict(calls=3,rows=[dict(title="Flight home",origin="NAS",arrival="JFK",depart="2027-11-13 13:00",land="2027-11-13 17:00",total=985)])))
     button("Check return flights · up to 1 search")
     expect(page.locator("#returnTimes")).to_contain_text("2027-11-13 13:00")
     expect(page.locator("#returnTimes .scheduleLine b")).to_have_text(["Return","Arrival","Round trip"])
+    page.locator('[name=pickReturn]').check()
+    expect(page.locator('#rateTotal')).to_contain_text('2,585')
+    expect(page.locator('[name=pickair]:checked').locator('..')).to_contain_text('Nov 13 · 13:00 → 17:00')
+    button('Draft package from selection')
+    expect(page.locator('[data-op=package] [name=air]')).to_have_value('985')
+    expect(page.locator('[data-op=package] [name=description]')).to_have_value(re.compile('Flight home'))
+    inquiry('Rates')
     page.locator('[data-filter=hotel]').fill('no match')
     expect(page.locator('[data-act=combineRates]')).to_be_disabled()
     page.locator('[data-filter=hotel]').fill('')
@@ -192,6 +201,25 @@ def run(browser,width,check_range=False):
     expect(page.get_by_text('Private test provider',exact=False)).to_have_count(0)
     button('Accept proposal')
     page.get_by_text('Example Family · Accepted').wait_for()
+    button('Account')
+    button('Open advisor demo')
+    page.locator('[data-act=trip]').last.click()
+    button('Record reservation')
+    reservation=page.locator('[data-op=booking]')
+    expect(reservation).to_be_visible()
+    reservation.locator('[name=status]').select_option('Booked')
+    reservation.locator('[name=confirmation]').fill('DEMO-ABC')
+    reservation.locator('[name=notes]').fill('Internal handoff only')
+    button('Draft daily itinerary')
+    expect(reservation.locator('[name=itinerary]')).to_have_value(re.compile('Arrival and check-in'))
+    button('Update reservation')
+    expect(page.locator('.deskBudget')).to_contain_text('Booked')
+    button('Advisor')
+    button('Open traveler demo')
+    page.locator('[data-act=trip]').last.click()
+    expect(page.locator('main')).to_contain_text('DEMO-ABC')
+    expect(page.locator('main')).not_to_contain_text('Internal handoff only')
+    expect(page.locator('main')).not_to_contain_text('$2,300')
     assert not errors,errors
     assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
     page.close()
@@ -223,7 +251,7 @@ def verify_screen(browser,width):
     page.close()
 
 
-if __name__=='__main__':
+def suite(width):
     with tempfile.TemporaryDirectory() as folder:
         env=dict(os.environ,MODE='demo',DATA_DIR=folder,DATABASE_URL='',ORIGIN='',MODEL_URL='',RESEARCH_CONTACT='',SERPAPI_KEY='')
         server=subprocess.Popen([sys.executable,'-c',"import sys;sys.path.insert(0,'tests');import offline,uvicorn;uvicorn.run('app:app',port=8477)"],env=env)
@@ -236,11 +264,15 @@ if __name__=='__main__':
                     time.sleep(.2)
             with sync_playwright() as p:
                 browser=p.chromium.launch()
-                for width in [1366,390]:
-                    run(browser,width)
-                    run(browser,width,check_range=True)
-                    verify_screen(browser,width)
+                run(browser,width)
+                run(browser,width,check_range=True)
+                verify_screen(browser,width)
                 browser.close()
         finally:
             server.terminate()
             server.wait()
+
+
+if __name__=='__main__':
+    for width in (1366,390):
+        suite(width)

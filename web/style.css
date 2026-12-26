@@ -484,3 +484,11 @@ small.scheduleLine,.rateRow small.scheduleLine,.route small.scheduleLine{
  .rateRow:has(img.photo) small.scheduleLine{display:block}
  .rateRow:has(img.photo) small.scheduleLine b{margin-right:.45em}
 }
+
+.nextAction{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 20px;background:var(--pale);border-radius:16px}
+.nextAction p{margin:.25rem 0 0;line-height:1.45}
+.nextAction button{flex:none}
+.tripFacts{margin:14px 0}
+.tripFacts .scheduleLine{grid-template-columns:7em minmax(0,1fr);padding:8px 0;border-top:1px solid var(--line);font-size:.92rem}
+.tripFacts .scheduleLine span{white-space:pre-line;overflow-wrap:anywhere}
+@media(max-width:650px){.nextAction{align-items:stretch;flex-direction:column}.tripFacts .scheduleLine{grid-template-columns:6.4em minmax(0,1fr)}}

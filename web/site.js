@@ -113,10 +113,11 @@ function travelDay(iso,year=true){
  const month=match&&'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[+match[2]-1]
  return month?month+' '+Number(match[3])+(year?', '+match[1]:''):iso
 }
-function scheduleLine(label,value){
- return `<small class="scheduleLine"><b>${esc(label)}</b><span>${esc(value)}</span></small>`
+function scheduleLine(label,value,home=false){
+ return `<small class="scheduleLine"><b>${esc(label)}</b><span${home?' data-home="'+esc(value)+'"':''}>${esc(value)}</span></small>`
 }
 function travelDates(b){
+ if(!b.start||!b.end)return scheduleLine('Dates','Open')
  return scheduleLine('Departure',travelDay(b.start))+scheduleLine('Return',travelDay(b.end))
 }
 function outboundSchedule(r,end){
@@ -126,7 +127,7 @@ function outboundSchedule(r,end){
  const stops=r.stops===0?'Nonstop':r.stops===1?'1 stop':r.stops+' stops'
  return scheduleLine('Departure',times)+
    (nextDay(r)?'<em>Arrives '+esc(travelDay(r.land.slice(0,10)))+' · overnight</em>':'')+
-   scheduleLine('Return',travelDay(end,end.slice(0,4)!==start.slice(0,4))+' · time pending')+
+   scheduleLine('Return',travelDay(end,end.slice(0,4)!==start.slice(0,4))+' · time pending',true)+
    scheduleLine('Flight',[duration,stops].filter(Boolean).join(' · '))
 }
 function flightSummary(r){
@@ -346,6 +347,7 @@ function dateChoices(b){
  return dateGraph()+group('Try other dates',empty('Same length of stay. Your advisor will check which dates work best.')+
   offsets.map(n=>months?shifted(b.start.slice(0,8)+'01',n):shifted(b.start,n)).filter(d=>d>=clockDay()&&d!==b.start&&(!months||d.slice(0,7)===b.start.slice(0,7))).map(d=>btn(esc(d+' – '+shifted(d,(Date.parse(b.end)-Date.parse(b.start))/86400000)),'shift','soft',d)).join(''))
 }
+const kidsMentioned=text=>/\b(?:kids?|children|child|infants?|baby|babies)\b/i.test(text)
 function dateAndParty(text,b){
  const result={}
  const num=v=>({one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10}[v?.toLowerCase()]||Number(v))
@@ -365,8 +367,19 @@ function dateAndParty(text,b){
  if(result.purpose==='Romance'&&!/\bresort|hotel|cruise/i.test(text)&&!b.style)result.style='Flexible'
  const months='january february march april may june july august september october november december'.split(' ')
  const name=text.toLowerCase().match(new RegExp('\\b('+months.join('|')+')\\b'))?.[1]
- const year=text.match(/\b20\d\d\b/)?.[0]||b.start?.slice(0,4)
- if(!name||!year)return result
+ if(/\b(?:just |only )?(?:me and (?:a|my) friend|(?:a|my) friend and (?:me|i)|the two of us)\b/i.test(text)&&!kidsMentioned(text)){
+   result.party='2';result.ages='Adults only'
+ }
+ if(/\b(?:just me|travel(?:l)?ing solo|by myself|solo trip)\b(?! and)/i.test(text)&&!kidsMentioned(text)){
+   result.party='1';result.ages='Adults only'
+ }
+ if(!name)return result
+ let year=text.match(/\b20\d\d\b/)?.[0]||b.start?.slice(0,4)
+ const assumed=!year
+ if(assumed){
+   const today=clockDay(),day=Number(text.toLowerCase().split(name)[1]?.match(/^\s+(\d{1,2})(?!\d)/)?.[1]||31)
+   year=String(+today.slice(0,4)+Number((months.indexOf(name)+1)*100+day<+today.slice(5,7)*100 + +today.slice(-2)))
+ }
  const prefix=year+'-'+String(months.indexOf(name)+1).padStart(2,'0')+'-'
  const tail=text.toLowerCase().slice(text.toLowerCase().indexOf(name)+name.length).trim()
  const from=tail.match(/^(\d{1,2})\b(?!\d)|^(\d{1,2})(?:st|nd|rd|th)/)
@@ -382,7 +395,10 @@ function dateAndParty(text,b){
    const endMonth=months.find(m=>m!==name&&tail.includes(m))
    result.end=(endMonth?String(+year+Number(months.indexOf(endMonth)<months.indexOf(name)))+'-'+String(months.indexOf(endMonth)+1).padStart(2,'0')+'-':prefix)+after[1].padStart(2,'0')
    result.flexibility=''
+ }else if(/\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:weeks?|nights?)\b/i.test(text)){
+   result.start=prefix+String(from[1]||from[2]).padStart(2,'0')
  }
+ if(assumed&&result.start)result.assumedYear=year
  return result
 }
 function costCards(t){
@@ -411,6 +427,13 @@ function alternateAirports(origin){
 
 function clarified(text,b,reply){
  const changes={...reply,...parseTrip(text),...dateAndParty(text,b)}
+ if(/\bsant[oa] dom(?:ingo|imgo)\b/i.test(text)&&!/\bfrom sant[oa] dom/i.test(text))changes.destination='Santo Domingo'
+ if(/\b(?:baseball|ballgame|ball game)\b/i.test(text)&&!b.preferences?.toLowerCase().includes('baseball'))
+   changes.preferences=[b.preferences,'Baseball game'].filter(Boolean).join('\n')
+ if(!b.origin&&!changes.origin&&/^[a-z]{3}[.!]?$/i.test(text.trim())&&!/^(yes|no|the|and|for|two|one|ten)$/i.test(text.trim())){
+   const code=text.trim().slice(0,3).toUpperCase()
+   if(state.locations?.some(place=>place.codes?.includes(code)))changes.origin=code
+ }
  const clean=text.toLowerCase().replace(/(?:depart(?:ing)?|flying|fly|leave|leaving)?\s*(?:from|out of)\s+([a-z\s]+?)(?=\s+(?:to|in|on|with|for|this|next|during|january|february|march|april|may|june|july|august|september|october|november|december)\b|[,.;]|$)/gi,(_,origin)=>{
    changes.origin=origin.trim().split(/\s+/).map(w=>w.length===3?w.toUpperCase():w[0]?.toUpperCase()+w.slice(1)).join(' ')
    return ' '
@@ -454,6 +477,9 @@ function clarified(text,b,reply){
   if(!kids&&!/family|kids?|children|child\b/i.test(text))changes.ages='Adults only'
  }
  if(kids&&!changes.ages&&b.ages==='Adults only')changes.ages=''
+ if(changes.purpose==='Family'&&!kids&&!adults&&+changes.party>2&&!kidsMentioned(text)&&!changes.ages){
+   changes.ages='';changes.confirmParty=true
+ }
  if(/(?:no|skip|avoid) cruises?/i.test(text))changes.style='Flexible'
  const requested=text.match(/(?:prefer|prioritize|must have|need|want)\s+(?:a |an )?(spa|beach|water park|all.inclusive|nightlife|privacy)/i)
  if(requested)changes.priority=priorityOptions.find(x=>x.toLowerCase()===requested[1].toLowerCase())||b.priority||'Balanced'
@@ -544,7 +570,7 @@ function travelers(b){
  const {adults,kids,rooms,ages}=partyState(b),group=b.group==='yes'||adults+kids>9
  const step=(key,label,n,min,max)=>`<div class="counter"><b>${label}</b><button type="button" aria-label="Remove ${label}" data-step="${key}" value="-1" ${n<=min?'disabled':''}>−</button><output aria-live="polite">${n}</output><button type="button" aria-label="Add ${label}" data-step="${key}" value="1" ${n>=max?'disabled':''}>+</button></div>`
  const limit=group?200:9
- return `<input type="hidden" name="party" value="${adults+kids}"><input type="hidden" name="kids" value="${kids}"><input type="hidden" name="rooms" value="${rooms}"><input type="hidden" name="ages" value="${kids?ages.join(', '):'Adults only'}">
+ return `${b.confirmParty?'<p class="notice">Add children from your family total and select their ages at check-in.</p><label class="check"><input type="checkbox" required data-confirm-adults> Everyone is an adult</label>':''}<input type="hidden" name="party"  value="${adults+kids}"><input type="hidden" name="kids" value="${kids}"><input type="hidden" name="rooms" value="${rooms}"><input type="hidden" name="ages" value="${kids?ages.join(', '):'Adults only'}">
  ${step('adults','Adults',adults,Math.max(1,rooms),limit-kids)}
  ${step('kids','Children',kids,0,limit-adults)}
  <div class="ageGrid">${Array.from({length:kids},(_,i)=>`<label>Child ${i+1} age<select required data-age="${i}"><option value="">Age</option>${Array.from({length:18},(_,n)=>`<option value="${n}" ${String(n)===ages[i]?'selected':''}>${n===0?'Under 1':n}</option>`).join('')}</select></label>`).join('')}</div>
@@ -554,7 +580,7 @@ function travelers(b){
  ${group?'<small>Group pricing requires advisor confirmation.</small>':rooms>1?'<small>Adults are split evenly and children placed in the smallest room groups. Separate room searches cannot guarantee simultaneous availability.</small>':''}`
 }
 function details(){
- const b=draft.brief,ready=['destination','origin','start','end','party','ages'].every(k=>b[k])&&!b.flexibility?.includes('provisional')
+ const b=draft.brief,ready=!b.confirmParty&&['destination','origin','start','end','party','ages'].every(k=>b[k])&&!b.flexibility?.includes('provisional')
  const mode=b.dateMode||(b.flexibility?'Flexible dates':'Exact dates')
  const detailsBlock=(title,body,open)=>`<details class="wide tripFold" ${open?'open':''}><summary>${esc(title)}</summary><div class="fields">${body}</div></details>`
  const place=(k,label,id)=>`<div class="locationField"><label for="${id}Input">${label}</label><input id="${id}Input" name="${k}" required value="${esc(b[k])}" role="combobox" aria-autocomplete="list" aria-controls="${id}" aria-expanded="false" autocomplete="off"><div role="listbox" aria-label="${label}" id="${id}" hidden></div></div>`
@@ -607,6 +633,13 @@ document.addEventListener('click',e=>{
  const f=x.form,b=draft.brief
  rememberForm()
  const p=partyState(b)
+ if(x.dataset.step==='kids'&&b.confirmParty&&+x.value===1&&p.adults>p.rooms){
+   p.adults--
+   b.familyTotal=+b.party
+ }else if(x.dataset.step==='kids'&&b.familyTotal===+b.party&&p.adults-Number(x.value)>=p.rooms){
+   p.adults-=+x.value
+ }else if(x.dataset.step==='adults')delete b.familyTotal
+ if(['adults','kids'].includes(x.dataset.step))b.confirmParty=false
  if(x.dataset.step)p[x.dataset.step]+=+x.value
  else b.group=x.checked?'yes':''
  Object.assign(b,{party:String(p.adults+p.kids),kids:String(p.kids),rooms:String(p.rooms),ages:p.kids?p.ages.slice(0,p.kids).join(', '):'Adults only'})
@@ -616,6 +649,7 @@ document.addEventListener('click',e=>{
 })
 function normalizeDates(b){
  if(b.dateMode==='Undecided')b.start=b.end=''
+ if(+b.kids===0)delete b.seating
  if(b.dateMode==='Choose a month'){
   b.start=[clockDay(),b.month+'-01'].sort().pop()
   if(!b.start.startsWith(b.month))throw Error('Choose a current or future month.')
@@ -1175,7 +1209,7 @@ function filterRates(input){
  const sorted=[...list.querySelectorAll('.rateRow')].sort((a,b)=>rank(a)-rank(b)||a.querySelector('input').value-b.querySelector('input').value)
  for(const row of sorted)list.append(row)
  let first,visible=0
- for(const radio of box.querySelectorAll('input[type=radio]')){
+ for(const radio of list.querySelectorAll('input[type=radio]')){
    const r=rows[radio.value]
    const hide=!!((read('airport')?.value&&r.origin!==read('airport').value)||
      (read('direct')?.checked&&r.stops!==0)||(read('today')?.checked&&nextDay(r))||
@@ -1184,7 +1218,7 @@ function filterRates(input){
    if(hide)radio.checked=false
    else {first??=radio;visible++}
  }
- if(first&&!box.querySelector('input:checked[type=radio]'))first.checked=true
+ if(first&&!list.querySelector('input:checked[type=radio]'))first.checked=true
  box.querySelector('.noRates').hidden=!!visible
  updateRateTotal()
 }
@@ -1192,6 +1226,25 @@ document.addEventListener('input',e=>{if(e.target.dataset.filter)filterRates(e.t
 
 
 let rateChoice={}
+const returnOptions=new WeakMap()
+function returnPanel(s,leg){
+ if(!leg)return ''
+ if(!leg.returnRef)return empty('Return schedule unavailable for this result. Refresh rates or check the airline.')
+ const saved=returnOptions.get(s)
+ if(saved?.ref!==leg.returnRef)return btn('Check return flights · up to 1 search','returns','soft',leg.returnRef)
+ const rows=saved.rows.map((r,i)=>{
+   const change=r.origin!==leg.arrival||r.arrival!==leg.origin
+   return `<label class="rateRow"><input type="radio" name="pickReturn" value="${i}" ${saved.index===i?'checked':''}><span><b>${esc(r.origin)} → ${esc(r.arrival)} · ${esc(r.title)}</b>
+   ${scheduleLine('Return',r.depart)}${scheduleLine('Arrival',r.land)}${scheduleLine('Round trip',cash(r.total))}
+   ${change?'<em>Different airport on return. Check ground transport.</em>':''}</span></label>`
+ }).join('')
+ return `<h3>Return · ${esc(travelDay(s.end))}</h3><small>Select one to update the round-trip fare. Price watches use the original outbound search.</small>${rows}`
+}
+function chosenReturn(s,leg){
+ const saved=returnOptions.get(s)
+ return leg?.returnRef&&saved?.ref===leg.returnRef?saved.rows[saved.index]:null
+}
+
 function rateRows(s,current){
  const head='<h3>'+esc(s.start)+' – '+esc(s.end)+'</h3><p>'+esc([s.origin&&s.origin+' → '+s.arrival,s.area,s.party+' travelers',s.ages.length?'Child ages '+s.ages.join(', '):'Adults only'].filter(Boolean).join(' · '))+'</p>'
  const split=s.groups?.length>1?'<p>'+s.groups.map((g,i)=>'Room '+(i+1)+' · '+g.adults+' adults'+(g.ages.length?' · ages '+g.ages.join(', '):'')).join('<br>')+'<br>Check simultaneous availability.</p>':''
@@ -1223,7 +1276,10 @@ function ratePick(){
  const s=trip()?.searches?.[0]
  const air=s?.air?.rows?.[$('[name=pickair]:checked')?.value]
  const stay=s?.stay?.rows?.[$('[name=pickstay]:checked')?.value]
- if(air&&stay)return {s,air,stay}
+ if(air&&stay){
+   const home=chosenReturn(s,air)
+   return {s,air:home?{...air,total:home.total}:air,stay,home}
+ }
 }
 function updateRateTotal(){
  if($('.marketResults'))rateChoice={id:active,stamp:marketStamp(trip()?.searches?.[0]),air:Number($('[name=pickair]:checked')?.value||0),stay:Number($('[name=pickstay]:checked')?.value||0)}
@@ -1231,19 +1287,25 @@ function updateRateTotal(){
  const box=$('#returnTimes')
  if(box&&box.dataset.ref!==(leg?.returnRef||'-')){
    box.dataset.ref=leg?.returnRef||'-'
-   box.innerHTML=!leg?'':leg.returnRef?btn('Check return flights · up to 1 search','returns','soft',leg.returnRef):empty('Return schedule unavailable for this result. Refresh rates or check the airline.')
+   box.innerHTML=returnPanel(trip().searches[0],leg)
+ }
+ if(box){
+   const home=chosenReturn(trip().searches[0],leg)
+   const line=$('[name=pickair]:checked')?.closest('.rateRow').querySelector('[data-home]')
+   for(const row of document.querySelectorAll('[data-home]'))row.textContent=row.dataset.home
+   if(home&&line)line.textContent=travelDay(home.depart.slice(0,10),false)+' · '+home.depart.slice(11,16)+' → '+(nextDay(home)?travelDay(home.land.slice(0,10),false)+' ':'')+home.land.slice(11,16)
  }
  const pick=ratePick()
  const draftButton=$('[data-act=combineRates]')
  if(draftButton)draftButton.disabled=!pick||nextDay(pick.air)
  const check=$('[data-op=autoRate] button.primary')
- if(check)check.disabled=['air','stay'].some(k=>$('[name=pick'+k+']')&&!$('[name=pick'+k+']:checked'))
+ if(check)check.disabled=!!(pick&&nextDay(pick.air))||['air','stay'].some(k=>$('[name=pick'+k+']')&&!$('[name=pick'+k+']:checked'))
  if(!pick){
    if($('#rateTotal'))$('#rateTotal').textContent='Select both a flight and a stay to compare costs.'
    return
  }
  const total=pick.air.total+pick.stay.total,b=Number(trip().brief.budget)
- $('#rateTotal').textContent='Flights + stay '+cash(total)+(b?' · '+cash(Math.abs(b-total))+(total>b?' over budget':' left for all other expenses'):'')+'. Excludes extras.'+(nextDay(pick.air)?' Arrival is after check-in day. Verify the first night.':'')
+ $('#rateTotal').textContent=(pick.home?'Selected round trip + stay ':'Flights + stay ')+cash(total)+(b?' · '+cash(Math.abs(b-total))+(total>b?' over budget':' left for all other expenses'):'')+'. Excludes extras.'+(nextDay(pick.air)?' Arrival is after check-in day. Verify the first night.':'')
 }
 // Private planning allowances use the same assumptions as destinations.breakdown.
 // Keep them separate from provider totals, even when the advisor keeps the defaults.
@@ -1283,8 +1345,8 @@ function setAllowanceMode(f,on){
 function preparePackage(explicit=false){
  const pick=ratePick(), f=$('[data-op=package]')
  if(!pick||!f)return
- const {s,air,stay}=pick
- const key=JSON.stringify([s.start,s.end,air,stay,s.air.checked,s.stay.checked])
+ const {s,air,stay,home}=pick
+ const key=JSON.stringify([s.start,s.end,air,stay,home,s.air.checked,s.stay.checked])
  if(f.dataset.source===key&&!explicit)return
  if(f.dataset.edited){
     if(!explicit){$('#autoHint').textContent='Your edits are preserved. Use the latest selection to replace this draft.';return}
@@ -1300,7 +1362,7 @@ function preparePackage(explicit=false){
  const mismatch=titleMatch?'':'Selected hotel differs from the requested options. Confirm the property.'
  const values={origin:air.origin,departure:s.start,returnDate:s.end,air:air.total,stay:stay.total,
     supplier:stay.title,evidence:'Google Flights '+s.air.checked+' / Google Hotels '+s.stay.checked+' via SerpApi',
-    description:[air.title,air.origin+' to '+air.arrival,air.depart,s.party+' travelers',taxes,overnight,mismatch,'Verify return flight and extras'].filter(Boolean).join(' · ')}
+    description:[air.title,air.origin+' to '+air.arrival,air.depart,s.party+' travelers',taxes,overnight,mismatch,home?'Return '+home.title+' · '+home.origin+' '+home.depart+' → '+home.arrival+' '+home.land:'Verify return flight and extras'].filter(Boolean).join(' · ')}
  for(const k of Object.keys(costLabels)){
    const el=f.elements[k]
    el.dataset.kind=['air','stay'].includes(k)?'rate':k==='tax'&&stay.taxes?'included':''
@@ -1351,6 +1413,11 @@ document.addEventListener('change',event=>{
    setAllowanceMode(f,event.target.checked)
  }
  if(event.target.id==='deskJump')switchDesk(event.target.value)
+ if(event.target.name==='pickReturn'){
+   const saved=returnOptions.get(trip().searches[0])
+   if(saved)saved.index=Number(event.target.value)
+   updateRateTotal()
+ }
  if(['pickair','pickstay'].includes(event.target.name))updateRateTotal()
 })
 
@@ -1372,7 +1439,8 @@ function advisor(t){
       field('price','Base or inclusive total USD','number','',true)+field('fees','Fees USD','number')+field('benefits','Benefits')+field('origin','Airport','text',t.brief.origin)+field('departure','Departure date','date',t.brief.start)+
       field('transfer','Ground transport USD','number')+field('credit','Confirmed reward credit USD','number')+field('loyalty','Rewards used')+area('description','Components and dates')+area('terms','Refunds and cancellation'),'Record offer'),true)
   const historyPane=group('Price history & rebooking',history(t)+form('observe',field('basis','Comparable reference','text',b.watch,true)+field('source','Source','text','',true)+area('terms','Dates, occupancy, room, fees and terms (leave blank to reuse)')+field('total','All-in USD','number','',true),'Log price'))
-  const booking=group('Manage reservation',insertTemplates('Itinerary')+(state.preview?'':form('extract','<label>Selected confirmation (.eml, PDF, PNG, JPEG or text)<input type="file" name="file" accept=".eml,.pdf,.txt,.png,.jpg,.jpeg" required></label>','Extract for review'))+form('booking',btn('Draft daily itinerary','outline','soft')+select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
+  const accepted=t.quotes.find(q=>q.decision==='Accepted')
+  const booking=group('Manage reservation',(accepted?'<p class="notice"><b>Accepted proposal</b> · '+esc(accepted.option)+' · '+cash(accepted.total)+'<br>Confirm the final cost and booking reference with the supplier.</p>':'')+insertTemplates('Itinerary')+(state.preview?'':form('extract','<label>Selected confirmation (.eml, PDF, PNG, JPEG or text)<input type="file" name="file" accept=".eml,.pdf,.txt,.png,.jpg,.jpeg" required></label>','Extract for review'))+form('booking',btn('Draft daily itinerary','outline','soft')+select('status','Status',['Researching','Booked','Traveling','Completed','Canceled'],t.status)+
       field('confirmation','Supplier confirmation','text',b.confirmation)+area('itinerary','One day per line · activity | map location',b.itinerary)+field('deadline','Final payment date','date',b.deadline)+
       field('balance','Client balance USD','number',b.balance)+field('cancel','Cancellation cutoff','date',b.cancel)+field('refund','Refund deadline','date',b.refund)+field('paid','Original total USD','number',b.paid)+
       field('payment','Approved payment link','url',b.payment)+field('alternative','Alternative reference','text',b.alternative)+
@@ -1396,6 +1464,8 @@ function switchDesk(key,explicit=false){
    tab.setAttribute('aria-pressed',String(tab.dataset.value===key))
  }
  if(key==='Packages')preparePackage(explicit)
+ if(key==='Booking')target.querySelector('details').open=true
+ if(key==='Tracking')target.querySelector('details:last-of-type').open=true
  $('#deskStart').scrollIntoView({block:'start'})
  $('#deskJump').value=key
  $('.deskNav [aria-pressed=true]').scrollIntoView({block:'nearest',inline:'nearest'})
@@ -1418,9 +1488,38 @@ function researchCards(t){
    (guides.length?group('Travel guides & references',cards(guides)):'')+
    (other.length?group('Other destinations · '+other.length,cards(other)):'')
 }
+function advisorStep(t){
+ const pending=t.quotes.find(q=>q.decision==='Pending'&&q.expires>=clockDay())
+ const accepted=t.quotes.find(q=>q.decision==='Accepted')
+ if(t.status==='Accepted')return ['Booking','Record reservation','The traveler accepted '+(accepted?.option||'the proposal')+'. Confirm with the supplier before marking it booked.']
+ if(['Booked','Traveling'].includes(t.status))return ['Tracking','Review deadlines','Check payment, cancellation and refund deadlines.']
+ if(['Completed','Canceled'].includes(t.status))return ['Tracking','Review timeline','Review outstanding follow-ups.']
+ if(pending&&t.status==='Quote ready')return ['Quotes','View proposal','Waiting for a decision by '+travelDay(pending.expires)+'. Share pricing by '+(t.brief.contact||'phone or email').toLowerCase()+'.']
+ if(t.status==='Declined'||t.status==='Quote ready')return ['Quotes','Review feedback','Check with the traveler before preparing another option.']
+ if(t.offers.length)return ['Packages','Compare offers','Review costs and terms before using an offer in a proposal.']
+ if(t.searches?.[0]?.air?.rows?.length&&t.searches[0].stay?.rows?.length)return ['Rates','Review available rates','Select a flight and stay to draft the package.']
+ if(!t.brief.start||!t.brief.end||t.brief.group==='yes')return ['Quotes','Contact traveler','Confirm dates and room needs before requesting supplier rates.']
+ if(!state.preview&&state.health?.flights&&!['Cruise','Adventure'].includes(t.brief.style))return ['Rates','Check flight and hotel options','Confirm airports, dates and occupancy before searching.']
+ return ['Packages','Enter supplier offer','Compare a supplier quote with the traveler’s preferences.']
+}
+function handoff(t){
+ const [key,label,detail]=advisorStep(t)
+ return `<section class="nextAction"><div><b>Next step</b><p>${esc(detail)}</p></div>${btn(label,'nextStep','primary',key)}</section>`
+}
+function tripFacts(t){
+ const b=t.brief,p=partyState(b)
+ const row=(label,value)=>value?scheduleLine(label,value):''
+ const party=[p.adults+(p.adults===1?' adult':' adults'),p.kids?p.kids+(p.kids===1?' child':' children')+' (ages '+p.ages.join(', ')+')':'',b.style==='Cruise'?'':p.rooms+(p.rooms===1?' room':' rooms')].filter(Boolean).join(' · ')
+ const budget=+b.budget?cash(b.budget)+(b.strict==='Strict'?' · strict':b.margin?' · up to '+cash(b.margin)+' extra':''):'Open'
+ return '<div class="tripFacts">'+row('From',b.origin)+row('Destination',b.destination)+travelDates(b)+row('Timing',b.flexibility||b.dateMode)+
+   row('Travelers',party)+row('Group',b.group)+row('Infant seat',b.seating)+row('Budget',budget)+
+   row('Trip type',[b.style,b.purpose].filter(x=>x&&x!=='Open').join(' · '))+row('Priority',b.priority)+
+   row('Must-haves',b.required)+row('Preferences',b.preferences)+row('Add-ons',b.extras)+row('Rewards',b.loyalty)+row('Inspiration',b.link)+
+   row('Contact',b.contact)+row('Call',t.slot&&date(t.slot))+'</div>'
+}
 function desk(t,brief,proposals,messages,files){
  const a=advisor(t),b=t.brief
- const panes={Brief:brief+'<div>'+planOverview(t)+a.contact+a.suggestions+'</div>',Research:a.research+a.comparison,
+ const panes={Brief:handoff(t)+brief+'<div>'+planOverview(t)+a.contact+a.suggestions+'</div>',Research:a.research+a.comparison,
    ...(!state.preview?{Rates:searchPanel(t)}:{}),Packages:a.packages,
    Quotes:proposals+messages,Booking:a.booking+files,Tracking:a.history+a.tasks}
  if(deskTrip!==t.id||!panes[deskPage]){deskTrip=t.id;deskPage='Brief'}
@@ -1436,10 +1535,9 @@ function desk(t,brief,proposals,messages,files){
 
 function tripView(t){
  const assignment=state.owner?form('assign',select('address','Assigned advisor',['Owner',...state.team.filter(m=>m.active||m.email===t.assigned).map(m=>m.email)],t.assigned),'Assign'):''
- const brief=panel('Trip brief',assignment+`<p>${esc(t.choices.join(', '))}</p>${state.agent?`<p>${esc(t.email)} · ${esc(t.phone)} · ${esc(t.referral)}</p>`:''}
-    ${Object.entries(t.brief).filter(([,v])=>v&&typeof v!=='object').map(([k,v])=>`<div class="line"><b>${esc(k)}</b> ${esc(v)}</div>`).join('')}
-    ${t.slot?'<p>Consultation · '+date(t.slot)+'</p>':''}`)
- const proposals=panel('Proposals',rows([...t.quotes].reverse(),q=>quoteCard(t,q),'Waiting for a verified quote.')+(state.agent?insertTemplates('Proposal')+form('quote',select('option','Vacation option',t.choices)+field('total','Private total USD · advisor only','number','',true)+field('expires','Valid through','date','',true)+area('details','Traveler summary · no pricing','',true),'Publish proposal'):''))
+ const brief=panel('Trip brief',`<b>Requested options</b><ul>${t.choices.map(choice=>'<li>'+esc(choice)+'</li>').join('')}</ul>`+tripFacts(t)+
+    (state.agent?'<div class="tripFacts">'+scheduleLine('Email',t.email)+(t.phone?scheduleLine('Phone',t.phone):'')+(t.referral?scheduleLine('Referral',t.referral):'')+'</div>':'')+assignment)
+ const proposals=panel('Proposals',rows([...t.quotes].reverse(),q=>quoteCard(t,q),'Waiting for a verified quote.')+(state.agent?insertTemplates('Proposal')+'<p class="notice" hidden id="proposalHint"></p>'+form('quote',select('option','Vacation option',t.choices)+field('total','Private total USD · advisor only','number','',true)+field('expires','Valid through','date','',true)+area('details','Traveler summary · no pricing','',true),'Publish proposal'):''))
  const messages=panel('Messages',rows(t.messages,m=>`<p><b>${esc(m.sender)}</b> · ${date(m.time)}<br>${esc(m.text)}</p>`) +insertTemplates('Message')+(state.agent?btn('Draft follow-up','writeDraft','soft')+btn('Save draft','saveDraft','soft'):'')+form('message',area('text','Message',state.agent?t.draft||'':'',true),'Send message')+btn('Refresh','refresh','soft'))
  const files=panel('Itinerary & files',itinerary(t)+`<p>${esc(t.booking.confirmation)}</p>${t.booking.deadline?(state.agent?'Balance '+cash(t.booking.balance)+' due ':'Payment due ')+esc(t.booking.deadline):''}
       ${t.documents.map(d=>`<a class="soft" href="/api/file/${t.id}/${d.id}">${esc(d.name)}</a>`).join('')}
@@ -1538,6 +1636,7 @@ async function ask(text){
     const local=clarified(text,draft.brief,reply.fields)
     if(/palm beach/i.test(text))local.destination=/aruba/i.test(text)?'Aruba':/florida/i.test(text)?'Palm Beach, Florida':'Palm Beach'
     if(+draft.brief.kids&&/^\d+(?:(?:, ?| and )\d+)*$/.test(text.trim()))local.ages=text.trim().replace(/ and /g,', ')
+    if(local.ages)local.confirmParty=false
     if(local.ages)local.kids=String(local.ages.match(/\d+/g)?.length||0)
     const children=text.match(/\b(one|two|three|four|\d+) (?:kids?|children|infants?)\b/i)
     if(children&&!local.ages)local.kids=String(({one:1,two:2,three:3,four:4})[children[1].toLowerCase()]||+children[1])
@@ -1555,6 +1654,8 @@ async function ask(text){
     }
     if(+draft.brief.kids>(draft.brief.ages?.match(/\d+/g)||[]).length)reply.reply='What ages will the children be at check-in?'
     if((draft.brief.ages||'').split(',').some(x=>x.trim()&&+x<2)&&!['Own seat','On lap'].includes(draft.brief.seating))reply.reply='Will your infant fly on a lap or in their own seat?'
+    if(draft.brief.confirmParty)reply.reply='Check the details below. How many adults and children are traveling? Include the children’s ages at check-in.'
+    if(local.assumedYear)reply.reply='I assumed '+local.assumedYear+'. Please check the dates. '+reply.reply
     if(draft.brief.destination==='Palm Beach')reply.reply='Which Palm Beach do you mean, Aruba or Florida?'
     if(/water ?park|lazy river|water slides/i.test(text))draft.brief.priority='Water park'
     const request=text.match(/(?:special request|please note|we also need)[: ]+(.+)/i)
@@ -1585,10 +1686,14 @@ async function click(a,v){
         if(!box.isConnected||box.dataset.ref!==v)return
         state.health.flightCalls=result.calls
         $('.marketStatus').textContent=result.calls+' of '+state.health.flightLimit+' monthly searches used.'
-        box.innerHTML=result.error?empty(esc(result.error)):!result.rows.length?empty('No matching returns found. Check with the airline.'):
-          '<h3>Return · '+esc(s.end)+'</h3><small>Round-trip totals for this outbound. Review any price difference before drafting.</small>'+
-          result.rows.map(r=>`<p><b>${esc(r.origin)} → ${esc(r.arrival)} · ${esc(r.title)}</b>${scheduleLine('Return',r.depart)}${scheduleLine('Arrival',r.land)}${scheduleLine('Round trip',cash(r.total))}</p>`).join('')
-      }catch(err){if(box.dataset.ref===v)box.textContent=err.message}
+        const leg=s.air.rows.find(r=>r.returnRef===v)
+        if(result.error||!result.rows?.length){
+          box.innerHTML=empty(esc(result.error||'No matching returns found. Check with the airline.'))+returnPanel(s,leg)
+        }else{
+          returnOptions.set(s,{ref:v,rows:result.rows,index:-1})
+          box.innerHTML=returnPanel(s,leg)
+        }
+      }catch(err){if(box.dataset.ref===v)box.innerHTML=empty(esc(err.message))+btn('Retry return search','returns','soft',v)}
       return
     }
     case 'manage':{
@@ -1750,7 +1855,7 @@ async function click(a,v){
     case 'pickDates':{const [start,end]=v.split('|');Object.assign(draft.brief,{start,end,dateMode:'Exact dates',flexibility:''});draft.results=null;break}
     case 'edit':draft.results=null;break
     case 'favorite':if(!state.email)return account();await change(a,{title:v});break
-    case 'desk':return switchDesk(v)
+    case 'nextStep':case 'desk':return switchDesk(v)
     case 'trip':deskTrip='';active=v;render();$('.deskBar')?.scrollIntoView({block:'start'});return
     case 'back':active='';if(state.agent)tab='Inquiries';break
     case 'tab':active='';tab=v;if(v==='Status')state=await api('state');break
@@ -1810,18 +1915,34 @@ async function click(a,v){
     }
     case 'copyOffer':{
       const o=trip().offers[v], f=$('[data-op="quote"]')
+      if(f.dataset.edited&&!confirm('Replace your current proposal draft with this offer?'))return
       switchDesk('Quotes')
-      f.elements.total.value=net(o).toFixed(2)
-      f.elements.details.value=[o.origin,o.departure,o.benefits].filter(x=>x&&!/[$€£]|usd|dollars?|\d{3,}/i.test(x)).join('\n')
-      f.elements.expires.focus();return
+      fillProposal(o);return
     }
   }
   save()
   render()
 }
+function fillProposal(o){
+ const f=$('[data-op=quote]')
+ const match=trip().choices.find(x=>x.trim().toLowerCase()===o.supplier.trim().toLowerCase())
+ f.elements.option.value=match||trip().choices[0]
+ f.elements.total.value=net(o).toFixed(2)
+ f.elements.expires.value=o.valid||''
+ // Only prefill structured itinerary facts. Supplier terms and rates stay private.
+ const route=/^[A-Z]{3}$/.test(o.origin)?'Departing from '+o.origin:''
+ const dates=[o.departure,o.returnDate].filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).map(x=>travelDay(x)).join(' – ')
+ f.elements.details.value=[match,route,dates].filter(Boolean).join('\n')
+ f.dataset.edited='1'
+ const note=$('#proposalHint')
+ note.hidden=false
+ note.textContent=match?'Review the dates and inclusions before publishing.':'Confirm the vacation option. The supplier name does not match a requested property.'
+ if(deskPage==='Quotes')(match?f.elements.expires:f.elements.option).focus()
+}
 async function submit(f){
   const data=new FormData(f), values=Object.fromEntries(data), op=f.dataset.op
   if(op==='autoRate'){
+    if(ratePick()?.home&&!confirm('This watch tracks the original outbound fare and stay. It cannot track a specific return flight. Continue?'))return
     const s=trip().searches[0]
     await change('rateWatch',{...values,stamp:[s.air?.checked,s.stay?.checked].join('|'),air:$('[name=pickair]:checked')?.value,stay:$('[name=pickstay]:checked')?.value})
     render()
@@ -1960,13 +2081,11 @@ async function submit(f){
       const o=trip().offers.at(-1)
       if(!estimated(o).length&&(!o.valid||o.valid>=clockDay())){
         save();render()
-        const f=$('[data-op=quote]')
-        f.elements.total.value=net(o).toFixed(2)
-        f.elements.details.value=[o.origin,o.benefits].filter(x=>x&&!/[$€£]|usd|dollars?|\d{3,}/i.test(x)).join('\n')
-        if(o.valid)f.elements.expires.value=o.valid
+        fillProposal(o)
         return notify('Private package saved. Review the draft in Proposals.')
       }
     }
+    if(op==='quote')deskPage='Quotes'
     notify('Saved')
   }
   save()
@@ -1999,6 +2118,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('input',e=>{
   if(e.target.closest('[data-op=options]')){
     const f=e.target.form
+    if(e.target.hasAttribute('data-confirm-adults'))draft.brief.confirmParty=!e.target.checked
     if(e.target.hasAttribute('data-age'))f.elements.ages.value=[...f.querySelectorAll('[data-age]')].map(x=>x.value).join(', ')
     if(e.target.matches('[data-must]:checked')&&['Adults only','Family friendly'].includes(e.target.value)){
       for(const other of f.querySelectorAll('[data-must]'))if(other!==e.target&&['Adults only','Family friendly'].includes(other.value))other.checked=false
