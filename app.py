@@ -162,7 +162,8 @@ def view(s,w,run=None):
         result['health'].update(flights=flights.connected(),flightLimit=os.getenv('FLIGHT_MONTHLY_CALLS','0'),guides=bool(os.getenv('RESEARCH_CONTACT')))
         if run:
             result['health']['flightCalls']=read(run,'flight-meter:'+day()[:7]) or 0
-        result['trips']=[dict(t,searchDefaults=market.defaults(t,w['knowledge']+public_records(w)),outlooks=reports(t),plans=plans(t) if DEMO else []) for t in w['trips']]
+        search_library=w['knowledge']+public_records(w)
+        result['trips']=[dict(t,searchDefaults=market.defaults(t,search_library),outlooks=reports(t),plans=plans(t) if DEMO else []) for t in w['trips']]
     elif email:
         for t in w['trips']:
             if t['email']==email:

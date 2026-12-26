@@ -1117,3 +1117,32 @@ class Workflow(unittest.TestCase):
             self.assertNotIn('high',result()['estimate'])
             stay.append(dict(h,token='different',total=3300))
             self.assertNotIn('estimate',result())
+
+    def test_resort_requirements_and_older_directory(self):
+        import services
+        older=dict(title='Margaritaville Beach Resort Nassau',public=True,style='resort',directory=True,
+                   notes='Fins Up! water park has a lazy river, slides and oceanfront pools.')
+        w=dict(settings={},knowledge=[older])
+        self.assertIn('Beachfront',services.public_records(w)[0]['notes'])
+        older['notes']='Advisor correction'
+        self.assertEqual(services.public_records(w)[0]['notes'],'Advisor correction')
+        results=self.post('options',brief=dict(BRIEF,required='Water park, Beachfront'))
+        self.assertIn('Margaritaville Beach Resort Nassau',[o['title'] for o in results])
+        self.assertFalse(self.post('options',brief=dict(BRIEF,required='Water park, All inclusive')))
+        self.assertTrue(all('water park' in o['notes'] for o in results))
+
+    def test_live_water_park_and_adults_policy(self):
+        import market,geography
+        from unittest.mock import patch
+        h=dict(name='Sample resort',gps_coordinates=dict(latitude=25.08,longitude=-77.34),
+               total_rate=dict(extracted_after_taxes_fees=1800),amenities=['Water park','Kid-friendly','All-inclusive'])
+        def search(*args):
+            return dict(start=BRIEF['start'],air=dict(rows=[dict(land=BRIEF['start'],total=1400,stops=0)]),
+                stay=dict(checked='today',rows=market.hotel_rows(dict(properties=[h]),geography.resolve('Nassau'))))
+        with patch.object(market,'search',side_effect=search),patch.object(market,'connected',return_value=True):
+            b=dict(BRIEF,required='Water park, All inclusive')
+            self.assertEqual(self.post('options',brief=b)[0]['estimate']['amount'],3200)
+            h['amenities']=['Water sports','All-inclusive']
+            self.assertFalse(self.post('options',brief=b))
+            h.update(name='Grand Hyatt Baha Mar',amenities=['Adults-only'])
+            self.assertNotIn('Grand Hyatt Baha Mar',[o['title'] for o in self.post('options',brief=BRIEF)])

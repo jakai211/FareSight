@@ -48,6 +48,8 @@ def candidates(entries, brief):
         if 'Adults only' in required and not ('adult' in tags or 'couples' in tags):continue
         if 'All inclusive' in required and 'inclusive' not in tags:continue
         if 'Family friendly' in required and 'family' not in tags:continue
+        if 'Water park' in required and 'waterpark' not in tags and not (
+                'water' in tags and re.search(r'\bwater ?park\b',e.get('notes',''),re.I)):continue
         if 'Beachfront' in required and not re.search('beachfront|oceanfront beach',e.get('notes',''),re.I):continue
         item = e.copy()
         if e.get('directory'):

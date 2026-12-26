@@ -4,7 +4,7 @@ from datetime import date
 
 # destination, area, name, category, interests, summary, official reference, sample nightly allowance
 ROWS = [
- ('Bahamas','Nassau','Margaritaville Beach Resort Nassau','Resort','family beach water','Fins Up! water park has a lazy river, slides and oceanfront pools.','www.margaritavilleresorts.com/margaritaville-beach-resort-nassau/activities/finsupwaterpark',275),
+ ('Bahamas','Nassau','Margaritaville Beach Resort Nassau','Resort','family beach water','Beachfront resort with a lazy river, slides and oceanfront pools at Fins Up! water park.','www.margaritavilleresorts.com/margaritaville-beach-resort-nassau/activities/finsupwaterpark',275),
  ('Orlando','Lake Buena Vista','Disney’s Pop Century Resort','Resort','family parks','Themed pools near the Disney parks. Park admission is separate.','disneyworld.disney.go.com/en_CA/recreation/pop-century-resort/pools-pop-century-resort/',165),
  ('Orlando','Orlando','Holiday Inn Resort Orlando Suites – Waterpark','Resort','family water parks','Suites and water park activities. Check hours, access and resort fees.','www.ihg.com/holidayinnresorts/hotels/us/en/orlando/disfs/hoteldetail/amenities/waterpark',145),
  ('Miami','Miami Beach','Loews Miami Beach Hotel','Hotel','family beach romance','Beach access and a zero-entry pool in Miami Beach.','www.loewshotels.com/miami-beach/discover/resort-pool-beach',295),
@@ -14,7 +14,7 @@ ROWS = [
  ('Bahamas','Nassau','Sandals Bahamas Nassau','Resort','romance couples inclusive beach luxury','Couples-only, all-inclusive beach stay with an offshore island. Formerly Sandals Royal Bahamian.','www.sandals.com/nassau/',820),
  ('Bahamas','Paradise Island','The Ocean Club, A Four Seasons Resort','Resort','romance privacy luxury beach','Versailles Gardens and oceanfront surroundings for a quieter escape.','www.fourseasons.com/oceanclub/',1480),
  ('Bahamas','Paradise Island','The Royal at Atlantis','Resort','family beach water','Aquaventure water park and marine exhibits. Check height limits for the slides.','www.atlantisbahamas.com/hotels/stay-at-the-royal',440),
- ('Bahamas','Nassau','Grand Hyatt Baha Mar','Resort','family beach water','Cable Beach and Baha Bay water park. Check resort fees and park hours.','bahamar.com/faq/',410),
+ ('Bahamas','Nassau','Grand Hyatt Baha Mar','Resort','family beach water','Beachfront on Cable Beach with Baha Bay water park. Check resort fees and park hours.','bahamar.com/faq/',410),
  ('Bahamas','Nassau','Rosewood Baha Mar','Hotel','romance luxury beach spa','Cable Beach access, pools and spa facilities.','www.rosewoodhotels.com/en/baha-mar/overview/services',980),
  ('Bahamas','Nassau','SLS Baha Mar','Hotel','nightlife beach','A rooftop bar at the resort makes this an option for evenings out.','bahamar.com/skybar/',480),
  ('Bahamas','Paradise Island','The Cove at Atlantis','Resort','romance luxury beach','Suite accommodations and a separate adults-only pool.','www.atlantisbahamas.com/rooms/thecoveatlantis',800),

@@ -21,6 +21,14 @@ CATEGORIES=('Hotel','Resort','Cruise','Adventure','Flights','Transfers','Cars','
 def public_records(w):
     disabled=w['settings'].get('disabled',[])
     records=[o for o in w['knowledge'] if o['public'] and o['style'].title() not in disabled]
+    # Refresh only unchanged original descriptions in existing installations.
+    from destinations import directory
+    originals={'Margaritaville Beach Resort Nassau':'Fins Up! water park has a lazy river, slides and oceanfront pools.',
+               'Grand Hyatt Baha Mar':'Cable Beach and Baha Bay water park. Check resort fees and park hours.'}
+    if any(o.get('directory') and o.get('notes')==originals.get(o['title'],'-') for o in records):
+        updates={o['title']:o['notes'] for o in directory() if o['title'] in originals}
+        records=[dict(o,notes=updates[o['title']]) if o.get('directory') and o['title'] in updates
+                 and o.get('notes')==originals[o['title']] else o for o in records]
     # Unpriced additions are separate from the demo's sample rate table.
     if not DEMO:
         for dest,area,title,style,tags,notes,url in [

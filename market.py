@@ -113,8 +113,8 @@ def hotel_rows(body,center):
         total=rates['extracted_after_taxes_fees'] if inclusive else rates.get('extracted_lowest')
         if price(total):
             amenities=item.get('amenities')
-            features=[x.lower() for x in amenities if isinstance(x,str)] if isinstance(amenities,list) else []
-            rows.append(dict(photos=thumbnails(item),features=sorted(set(features)&{'beachfront','all inclusive','all-inclusive','adults only','kid-friendly'}),title=text(item['name']),total=total,taxes=inclusive,token=item.get('property_token') if isinstance(item.get('property_token'),str) else None,
+            features=[x.strip().lower().replace('adults-only','adults only') for x in amenities if isinstance(x,str)] if isinstance(amenities,list) else []
+            rows.append(dict(photos=thumbnails(item),features=sorted(set(features)&{'beachfront','all inclusive','all-inclusive','adults only','kid-friendly','water park','waterpark'}),title=text(item['name']),total=total,taxes=inclusive,token=item.get('property_token') if isinstance(item.get('property_token'),str) else None,
                         rating=item.get('overall_rating') if price(item.get('overall_rating')) else None))
     return sorted({(r['title'],r['total'],r['taxes'],r['token']):r for r in rows}.values(),key=lambda x:x['total'])[:12]
 
@@ -374,6 +374,7 @@ def estimates(b,offers,disabled):
         features=h.get('features',[])
         tags=[tag for label,tag in [('adults only','adult'),('kid-friendly','family'),('all inclusive','inclusive'),
                                     ('all-inclusive','inclusive'),('beachfront','beach'),('water park','water'),('waterpark','water')] if label in features]
+        if 'water' in tags:tags.append('waterpark')
         if 'adult' in tags and b['ages'].lower()!='adults only':continue
         item=dict(title=h['title'],destination=b['destination'],area=criteria['area'],style=kind,public=True,
                   tags=tags,notes=('Beachfront. ' if 'beach' in tags else '')+'Found for your dates. Verify room type and availability.')
@@ -388,6 +389,9 @@ def estimates(b,offers,disabled):
     for item in picks:
         matches=[h for h in s['stay'].get('rows',[]) if h['taxes'] and normalized(h['title']) and normalized(h['title'])==normalized(item['title'])]
         if not matches:continue
+        if b['ages'].lower()!='adults only' and any('adults only' in h.get('features',[]) for h in matches):
+            estimates[item['title']]=None
+            continue
         if not item.get('photos'):item['photos']=min(matches,key=lambda h:h['total']).get('photos',[])
         # Distinct property IDs can share a display name. Don't combine their rates.
         if len({h['token'] for h in matches if h.get('token')})>1:continue

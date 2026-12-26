@@ -80,6 +80,12 @@ async function demo(path,d={}){
   return available().filter(x=>{
    const dest=b.destination.toLowerCase().replace(/^the /,'')
    if(!['anywhere','open',x.destination.toLowerCase(),x.area?.toLowerCase()].includes(dest))return false
+   const required=b.required||'',tags=x.tags||[]
+   if(required.includes('Water park')&&!tags.includes('waterpark')&&!(tags.includes('water')&&/\bwater ?park\b/i.test(x.notes)))return false
+   if(required.includes('All inclusive')&&!tags.includes('inclusive'))return false
+   if(required.includes('Family friendly')&&!tags.includes('family'))return false
+   if(required.includes('Adults only')&&!tags.some(t=>['adult','couples'].includes(t)))return false
+   if(required.includes('Beachfront')&&!/beachfront|oceanfront beach/i.test(x.notes))return false
    if(x.tags?.includes('adult')&&b.ages.toLowerCase()!=='adults only')return false
    if(x.tags?.includes('couples')&&(+b.party!==2||b.ages.toLowerCase()!=='adults only'))return false
    if(x.title==='Canaves Oia Suites'&&b.ages.toLowerCase()!=='adults only')return false

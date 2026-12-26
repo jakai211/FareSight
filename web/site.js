@@ -102,7 +102,7 @@ function photoLabel(title){
 function cardReason(o,b){
  const wanted=/water ?park|slides|lazy river/i.test(b.preferences)||b.priority==='Water park'
  const tags=o.tags||[]
- const context=wanted?(tags.includes('water')?'Water activities':'Water park unconfirmed'):
+ const context=wanted?(tags.includes('waterpark')||/\bwater ?park\b/i.test(o.notes||'')&&tags.includes('water')?'Water park':tags.includes('water')?'Water activities · park unconfirmed':'Water park unconfirmed'):
    b.purpose==='Romance'&&tags.includes('romance')?'Couples’ pick':
    b.purpose==='Family'&&tags.includes('family')?'Family pick':o.why
  return [context,b.preferInclusive?(tags.includes('inclusive')?'All-inclusive':'Meal plan unconfirmed'):'',o.notes?.split(/(?<=[.!?])\s/)[0]].filter(Boolean).join(' · ')
@@ -560,7 +560,7 @@ function conversation(){
    <div class="history" aria-live="polite">${draft.history.length?draft.history.map(([who,msg])=>`<p class="${who}">${esc(msg)}</p>`).join(''):'<p>Where would you like to go? Tell me about your dates, travelers and must-haves.</p>'}</div>
    <small data-countdown role="status"></small><small>${state.ai?'AI trip planner · Leave out sensitive details':'Guided trip planner'}</small>${state.canConnect?btn(state.ai?'Manage AI':'Connect AI','connectAI','soft'):''}${composer()}`
 }
-const musts=['Adults only','Family friendly','Beachfront','All inclusive','Nonstop']
+const musts=['Adults only','Family friendly','Beachfront','All inclusive','Water park','Nonstop']
 function partyState(b){
  const ages=b.ages&&/^\d|^,/.test(b.ages)?b.ages.split(/,| and /).map(v=>v.trim()):[]
  const count=Math.max(ages.length,+b.kids||0)
@@ -649,6 +649,7 @@ document.addEventListener('click',e=>{
 })
 function normalizeDates(b){
  if(b.dateMode==='Undecided')b.start=b.end=''
+ if(b.dateMode==='Exact dates'){delete b.duration;delete b.month}
  if(+b.kids===0)delete b.seating
  if(b.dateMode==='Choose a month'){
   b.start=[clockDay(),b.month+'-01'].sort().pop()
@@ -881,12 +882,12 @@ function story(o,b=draft.brief){
  const tags=o.tags||[],has=t=>tags.includes(t),q=(b.preferences||'').toLowerCase()
  const family=b.purpose==='Family'||/\d/.test(b.ages||'')
  const ages=/^\d[\d, &and]*$/i.test(b.ages||'')?' for ages '+b.ages:''
- const wantedWater=/water ?park|slides|lazy river/.test(q)
+ const wantedWater=b.priority==='Water park'||/water ?park|slides|lazy river/.test(q)
  const honeymoon=b.purpose==='Romance'||/honeymoon|anniversary|romantic/.test(q)
  const nights=(Date.parse(b.end)-Date.parse(b.start))/86400000
  const days=nights>0?nights+' nights':'your stay'
  let why=o.notes,advantage='',check='Your advisor will confirm availability, inclusions and cancellation terms.'
- if(o.title.includes('Margaritaville')){
+ if(o.title==='Margaritaville Beach Resort Nassau'){
    why=(family?'For your family, ':'For a beach break, ')+'Fins Up! pairs a lazy river with kids’ slides and larger slides. That gives your group both quieter and more active options'+ages+'.'
    advantage='Overnight guests with current wristbands have park access, so you can split a day between swimming and the slides without a separate excursion.'
    check='The resort lists a four-foot minimum for the large slides. Check each child’s height and confirm current access rules.'
@@ -925,7 +926,7 @@ function story(o,b=draft.brief){
    check='Confirm beach access, meal plans and any resort restrictions.'
  }
  if((b.preferInclusive||/all.inclusive/.test(q))&&!has('inclusive'))check+=' An all-inclusive plan has not been verified.'
- if(wantedWater&&!has('water'))check+=' A water park has not been verified here.'
+ if(wantedWater&&!has('waterpark')&&!(has('water')&&/\bwater ?park\b/i.test(o.notes)))check+=' A water park has not been verified here.'
  return `<div class="rationale"><p><b>Why it fits</b> ${esc(why)}</p>${advantage?'<p><b>Planning advantage</b> '+esc(advantage)+'</p>':''}<p><b>What to check</b> ${esc(check)}</p></div>`
 }
 function recommendation(t){
@@ -935,6 +936,19 @@ function recommendation(t){
  for(const row of rows)if(!byName.has(row.title))byName.set(row.title,row)
  const options=[...byName.values()].map(o=>({...o,notes:state.library.find(x=>x.title===o.title)?.notes||'',total:Object.values(o.parts).reduce((a,b)=>a+b,0)}))
  if(!options.length)return ''
+ if(t.flights.mode==='indicative'||rows.some(o=>o.airOnly)){
+   const byRoute=new Map()
+   for(const row of rows){
+     const key=row.origin+' → '+row.arrival
+     if(Number.isFinite(row.parts.Airfare)&&(!byRoute.has(key)||byRoute.get(key)>row.parts.Airfare))byRoute.set(key,row.parts.Airfare)
+   }
+   return group('Departure comparison · '+esc(t.originalDestination||t.brief.destination),
+     '<p>Indicative airfare only. One adult fare multiplied by the party size. Check seats, bags and child fares. Lodging has not been priced in this comparison.</p>'+
+     [...byRoute].sort((a,b)=>a[1]-b[1]).map(([route,fare])=>{
+       const left=Number(t.brief.budget)-fare
+       return '<article><b>'+esc(route)+'</b>'+scheduleLine('Group flights',cash(fare))+(+t.brief.budget?scheduleLine(left<0?'Over budget':'Remaining',cash(Math.abs(left))):'')+'</article>'
+     }).join(''),true)
+ }
  const shortlist=ranked(options,t.brief).sort((a,b)=>Number(b.total<=+t.brief.budget)-Number(a.total<=+t.brief.budget))
  const top=shortlist[0]
  return group('Advisor comparison · '+esc(t.originalDestination||t.brief.destination),
@@ -1587,10 +1601,12 @@ function reviseRequest(text,b,local){
  if(/flexible budget|budget is flexible/i.test(text))local.strict='Flexible'
  const requirements=new Set((b.required||'').split(', ').filter(Boolean))
  for(const value of musts){
-   const key=value==='Nonstop'?'non[- ]?stop':value.replace(' ','[- ]')
+   const key=value==='Nonstop'?'non[- ]?stop':value==='Water park'?'water[- ]?park':value.replace(' ','[- ]')
    const clause=text.split(/[.;,]|\bbut\b/i).find(part=>new RegExp(key,'i').test(part))
    if(!clause)continue
+   if(value==='All inclusive')local.preferInclusive=false
    if(/no longer|optional|remove|don['’]t need|not required|not a must|without|do not need|\b(?:no|not|skip|avoid)\b/i.test(clause))requirements.delete(value)
+   else if(value==='Water park'&&!/\b(must|required?|need|essential|only|have to)\b/i.test(clause))continue
    else if(/prefer|ideally|if possible|nice to have|love|would like|hope for/i.test(clause)){
      requirements.delete(value)
      if(value==='All inclusive')local.preferInclusive=true
@@ -1636,11 +1652,12 @@ async function ask(text){
     const local=clarified(text,draft.brief,reply.fields)
     if(/palm beach/i.test(text))local.destination=/aruba/i.test(text)?'Aruba':/florida/i.test(text)?'Palm Beach, Florida':'Palm Beach'
     if(+draft.brief.kids&&/^\d+(?:(?:, ?| and )\d+)*$/.test(text.trim()))local.ages=text.trim().replace(/ and /g,', ')
-    if(local.ages)local.confirmParty=false
+    if(local.ages){local.confirmParty=false;delete draft.brief.familyTotal}
     if(local.ages)local.kids=String(local.ages.match(/\d+/g)?.length||0)
     const children=text.match(/\b(one|two|three|four|\d+) (?:kids?|children|infants?)\b/i)
     if(children&&!local.ages)local.kids=String(({one:1,two:2,three:3,four:4})[children[1].toLowerCase()]||+children[1])
     if(local.start)local.dateMode=local.flexibility?'Flexible dates':'Exact dates'
+    if(local.start&&local.end&&local.end>local.start)local.duration=String(Math.round((Date.parse(local.end)-Date.parse(local.start))/86400000))
     if(/flexible dates|dates (are )?flexible/i.test(text))local.dateMode='Flexible dates'
     if(/no dates|dates undecided/i.test(text))local.dateMode='Undecided'
     if(/strict budget|no more than|hard cap/i.test(text))local.strict='Strict'
@@ -1657,7 +1674,7 @@ async function ask(text){
     if(draft.brief.confirmParty)reply.reply='Check the details below. How many adults and children are traveling? Include the children’s ages at check-in.'
     if(local.assumedYear)reply.reply='I assumed '+local.assumedYear+'. Please check the dates. '+reply.reply
     if(draft.brief.destination==='Palm Beach')reply.reply='Which Palm Beach do you mean, Aruba or Florida?'
-    if(/water ?park|lazy river|water slides/i.test(text))draft.brief.priority='Water park'
+    if(/water ?park|lazy river|water slides/i.test(text))draft.brief.priority=/\b(?:skip|avoid|no|without|remove|don't need|do not need)\s+(?:a |the )?water ?park/i.test(text)?'Balanced':'Water park'
     const request=text.match(/(?:special request|please note|we also need)[: ]+(.+)/i)
     if(request)draft.brief.preferences=[draft.brief.preferences,request[1]].filter(Boolean).join('\n').slice(-1500)
   }catch(e){reply={reply:e.message}}
@@ -1824,11 +1841,11 @@ async function click(a,v){
       const brief={...draft.brief,destination:o.airportSearch?o.arrival:o.destination,origin:o.origin,style:o.style[0].toUpperCase()+o.style.slice(1)}
       const options=ranked(await api('options',{brief}),brief)
       const chosen=options.find(x=>x.title===o.title)||(o.airOnly?options[0]:null)
-      if(!chosen)return notify('No verified stay matched these dates and requirements. Try another destination.')
+      if(!chosen)notify('No verified stay matched. You can still request a custom search or return to your original trip.')
       draft.first={brief:draft.brief,results:draft.results,choices:draft.choices}
       draft.brief=brief
-      draft.results=[chosen,...options.filter(x=>x!==chosen)]
-      draft.choices=o.airOnly?[]:[chosen.title]
+      draft.results=chosen?[chosen,...options.filter(x=>x!==chosen)]:options
+      draft.choices=!chosen||o.airOnly?[]:[chosen.title]
       break
     }
     case 'walkthrough':{
