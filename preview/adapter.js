@@ -56,6 +56,7 @@ async function demo(path,d={}){
    return {text:activeTrips.length+' active trips. '+db.alerts.length+' recent updates.\n'+activeTrips.map(t=>t.name+' · '+t.brief.destination+' · '+t.status+' · '+t.brief.start).join('\n')}
  }
  if(path==='ask'){
+  if(/homework|write (?:me )?(?:an? )?(?:song|essay|poem)|tell me a joke|python code/i.test(d.text))return {fields:{},refused:true}
   if(typeof access!=='undefined'&&Object.keys(access).length){
     try{return await planAI(d,access)}catch{}
   }
@@ -73,6 +74,23 @@ async function demo(path,d={}){
    const result=previewFlights(d.brief)
    db.routeSearch={...result,snapshot:crypto.randomUUID(),original:d.brief.destination}
    return {mode:result.mode,airports:result.airports,snapshot:db.routeSearch.snapshot,items:result.items.map(({parts,...item})=>item)}
+ }
+ if(path==='discover'){
+  const b=d.brief,q=b.destination.toLowerCase().replace(/^the /,'')
+  const must=(b.required||'').split(', ').filter(Boolean).map(x=>({'Family friendly':'family','Adults only':'adult','All inclusive':'inclusive','Water park':'waterpark','Beachfront':'beachfront'})[x]||x)
+  const interests=(b.interests||'').split(' ')
+  const blocked=b.event||b.strict==='Strict'&&b.budget||b.accessible||b.minTemp||b.lowHumidity||b.dry||b.domestic||b.shortFlight
+  const items=blocked?[]:previewAreas.filter(r=>{
+    if(![r.area.toLowerCase(),r.destination.toLowerCase(),'anywhere','open',r.gateway.toLowerCase()].includes(q))return false
+    if(r.tags.includes('cruise')!==(b.style==='Cruise'))return false
+    if(interests.includes('warm')&&!['AW','Jamaica','Aruba','Mexico','Dominican Republic','Puerto Rico'].includes(r.destination))return false
+    if((b.avoid||'').toLowerCase().split(/, */).some(x=>x&&[r.area.toLowerCase(),r.destination.toLowerCase(),...r.tags].includes(x)))return false
+    return !must.length||r.verified.some(set=>must.every(t=>set.includes(t))&&(!set.includes('adult')||b.ages==='Adults only'))
+  }).sort((a,c)=>interests.filter(t=>c.tags.includes(t)).length-interests.filter(t=>a.tags.includes(t)).length)
+  .slice(0,6).map(({verified,...r})=>({...r,title:r.area+', '+r.destination,why:r.notes,checks:['Practice preview · verify with your advisor']}))
+  const token=crypto.randomUUID()
+  db.areaSearch={token,items}
+  return {token,items,message:items.length?'':'This preview can’t verify those requirements. Ask your advisor to research your trip.'}
  }
  if(path==='options'){
   const b=d.brief,n=(Date.parse(b.end)-Date.parse(b.start))/86400000
@@ -104,6 +122,7 @@ async function demo(path,d={}){
    lead.flights=db.routeSearch
    lead.originalDestination=db.routeSearch.original
  }
+ if(d.areaToken&&d.areaToken===db.areaSearch?.token)lead.areas=db.areaSearch.items.filter(x=>d.choices.includes(x.title)).map(x=>({...x,evidence:[],airport:x.gateway}))
  lead.report=summary(lead)
  lead.plans=db.knowledge.filter(x=>x.directory&&d.choices.includes(x.title)).map(x=>({title:x.title,parts:sampleParts(x,d.brief)||{},source:x.source}))
  db.trips.unshift(lead)

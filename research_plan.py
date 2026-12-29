@@ -66,6 +66,10 @@ def offsets(b):
 
 def run_plan(t,w,current):
     b=t['brief']
+    if t.get('areas'):
+        from geography import resolve
+        area=t['areas'][0]['area']
+        b=dict(b,destination=area,location=resolve(area))
     settings=w['settings']
     disabled=settings.get('disabled',[])
     result=dict(comparisons=[],note='',matches=[])
@@ -75,7 +79,9 @@ def run_plan(t,w,current):
              and x['style'].title() not in disabled]
     for o in choices:
         result['matches'].append(dict(title=o['title'],reason=o['notes']))
-    if b.get('dateMode')=='Undecided' or not connected() or not settings.get('autoRates',DEMO):
+    if t.get('discoveryNote') or b.get('event') or b.get('advisorRooms') and int(b.get('party') or 0)>4:
+        result['note']='Review the event, group arrangements or unresolved requirements before checking live rates.'
+    elif b.get('dateMode')=='Undecided' or not connected() or not settings.get('autoRates',DEMO):
         result['note']='Automatic rate checks are off. Use Live flights & hotels for manual research.'
     elif ((choices and choices[0]['style'] not in ('resort','hotel')) or
           (not choices and (not b.get('location') or b.get('style','').lower() not in ('hotel','resort','flexible'))) or

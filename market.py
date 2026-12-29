@@ -23,12 +23,15 @@ def defaults(t, library):
     dest=b['destination'].removeprefix('The ')
     matched=next((x for title in t['choices'] for x in library if x['title']==title and x.get('directory')),None)
     area=matched['area'] if matched and geo.resolve(matched['area']) else dest
+    if t.get('areas'):
+        area=t['areas'][0]['area']
     region=matched['destination'] if matched else dest
     arrival={'Maui':'OGG','Corfu':'CFU','Tokyo':'HND,NRT','Grindelwald':'ZRH','Andermatt':'ZRH',
              'Royal Naval Dockyard':'BDA','Nassau':'NAS','San Juan':'SJU','Cancún':'CUN',
              'Paris':'CDG,ORY','London':'LHR,LGW','Rome':'FCO'}.get(area)
     center=geo.resolve(area)
     if center:arrival=','.join(center['codes'])
+    if t.get('areas'):arrival=t['areas'][0]['airport'] or arrival
     arrival=arrival or next((a for a,d in ARRIVALS.items() if d.casefold()==region.casefold()),'')
     return dict(origin=','.join(airports(b['origin'])),arrival=arrival,area=area)
 

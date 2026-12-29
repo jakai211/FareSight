@@ -1,0 +1,53 @@
+"""Country names adapted from the public-domain IANA tz database iso3166.tab."""
+COUNTRIES={'AD': 'Andorra', 'AE': 'United Arab Emirates', 'AF': 'Afghanistan', 'AG': 'Antigua & Barbuda', 'AI': 'Anguilla', 'AL': 'Albania', 'AM': 'Armenia', 'AO': 'Angola', 'AQ': 'Antarctica', 'AR': 'Argentina', 'AS': 'Samoa (American)', 'AT': 'Austria', 'AU': 'Australia', 'AW': 'Aruba', 'AX': 'Åland Islands', 'AZ': 'Azerbaijan', 'BA': 'Bosnia & Herzegovina', 'BB': 'Barbados', 'BD': 'Bangladesh', 'BE': 'Belgium', 'BF': 'Burkina Faso', 'BG': 'Bulgaria', 'BH': 'Bahrain', 'BI': 'Burundi', 'BJ': 'Benin', 'BL': 'St Barthelemy', 'BM': 'Bermuda', 'BN': 'Brunei', 'BO': 'Bolivia', 'BQ': 'Caribbean NL', 'BR': 'Brazil', 'BS': 'Bahamas', 'BT': 'Bhutan', 'BV': 'Bouvet Island', 'BW': 'Botswana', 'BY': 'Belarus', 'BZ': 'Belize', 'CA': 'Canada', 'CC': 'Cocos (Keeling) Islands', 'CD': 'Congo (Dem. Rep.)', 'CF': 'Central African Rep.', 'CG': 'Congo (Rep.)', 'CH': 'Switzerland', 'CI': 'Côte d’Ivoire', 'CK': 'Cook Islands', 'CL': 'Chile', 'CM': 'Cameroon', 'CN': 'China', 'CO': 'Colombia', 'CR': 'Costa Rica', 'CU': 'Cuba', 'CV': 'Cape Verde', 'CW': 'Curaçao', 'CX': 'Christmas Island', 'CY': 'Cyprus', 'CZ': 'Czechia', 'DE': 'Germany', 'DJ': 'Djibouti', 'DK': 'Denmark', 'DM': 'Dominica', 'DO': 'Dominican Republic', 'DZ': 'Algeria', 'EC': 'Ecuador', 'EE': 'Estonia', 'EG': 'Egypt', 'EH': 'Western Sahara', 'ER': 'Eritrea', 'ES': 'Spain', 'ET': 'Ethiopia', 'FI': 'Finland', 'FJ': 'Fiji', 'FK': 'Falkland Islands', 'FM': 'Micronesia', 'FO': 'Faroe Islands', 'FR': 'France', 'GA': 'Gabon', 'GB': 'United Kingdom', 'GD': 'Grenada', 'GE': 'Georgia', 'GF': 'French Guiana', 'GG': 'Guernsey', 'GH': 'Ghana', 'GI': 'Gibraltar', 'GL': 'Greenland', 'GM': 'Gambia', 'GN': 'Guinea', 'GP': 'Guadeloupe', 'GQ': 'Equatorial Guinea', 'GR': 'Greece', 'GS': 'South Georgia & the South Sandwich Islands', 'GT': 'Guatemala', 'GU': 'Guam', 'GW': 'Guinea-Bissau', 'GY': 'Guyana', 'HK': 'Hong Kong', 'HM': 'Heard Island & McDonald Islands', 'HN': 'Honduras', 'HR': 'Croatia', 'HT': 'Haiti', 'HU': 'Hungary', 'ID': 'Indonesia', 'IE': 'Ireland', 'IL': 'Israel', 'IM': 'Isle of Man', 'IN': 'India', 'IO': 'British Indian Ocean Territory', 'IQ': 'Iraq', 'IR': 'Iran', 'IS': 'Iceland', 'IT': 'Italy', 'JE': 'Jersey', 'JM': 'Jamaica', 'JO': 'Jordan', 'JP': 'Japan', 'KE': 'Kenya', 'KG': 'Kyrgyzstan', 'KH': 'Cambodia', 'KI': 'Kiribati', 'KM': 'Comoros', 'KN': 'St Kitts & Nevis', 'KP': 'Korea (North)', 'KR': 'South Korea', 'KW': 'Kuwait', 'KY': 'Cayman Islands', 'KZ': 'Kazakhstan', 'LA': 'Laos', 'LB': 'Lebanon', 'LC': 'St Lucia', 'LI': 'Liechtenstein', 'LK': 'Sri Lanka', 'LR': 'Liberia', 'LS': 'Lesotho', 'LT': 'Lithuania', 'LU': 'Luxembourg', 'LV': 'Latvia', 'LY': 'Libya', 'MA': 'Morocco', 'MC': 'Monaco', 'MD': 'Moldova', 'ME': 'Montenegro', 'MF': 'St Martin (French)', 'MG': 'Madagascar', 'MH': 'Marshall Islands', 'MK': 'North Macedonia', 'ML': 'Mali', 'MM': 'Myanmar (Burma)', 'MN': 'Mongolia', 'MO': 'Macau', 'MP': 'Northern Mariana Islands', 'MQ': 'Martinique', 'MR': 'Mauritania', 'MS': 'Montserrat', 'MT': 'Malta', 'MU': 'Mauritius', 'MV': 'Maldives', 'MW': 'Malawi', 'MX': 'Mexico', 'MY': 'Malaysia', 'MZ': 'Mozambique', 'NA': 'Namibia', 'NC': 'New Caledonia', 'NE': 'Niger', 'NF': 'Norfolk Island', 'NG': 'Nigeria', 'NI': 'Nicaragua', 'NL': 'Netherlands', 'NO': 'Norway', 'NP': 'Nepal', 'NR': 'Nauru', 'NU': 'Niue', 'NZ': 'New Zealand', 'OM': 'Oman', 'PA': 'Panama', 'PE': 'Peru', 'PF': 'French Polynesia', 'PG': 'Papua New Guinea', 'PH': 'Philippines', 'PK': 'Pakistan', 'PL': 'Poland', 'PM': 'St Pierre & Miquelon', 'PN': 'Pitcairn', 'PR': 'Puerto Rico', 'PS': 'Palestine', 'PT': 'Portugal', 'PW': 'Palau', 'PY': 'Paraguay', 'QA': 'Qatar', 'RE': 'Réunion', 'RO': 'Romania', 'RS': 'Serbia', 'RU': 'Russia', 'RW': 'Rwanda', 'SA': 'Saudi Arabia', 'SB': 'Solomon Islands', 'SC': 'Seychelles', 'SD': 'Sudan', 'SE': 'Sweden', 'SG': 'Singapore', 'SH': 'St Helena', 'SI': 'Slovenia', 'SJ': 'Svalbard & Jan Mayen', 'SK': 'Slovakia', 'SL': 'Sierra Leone', 'SM': 'San Marino', 'SN': 'Senegal', 'SO': 'Somalia', 'SR': 'Suriname', 'SS': 'South Sudan', 'ST': 'Sao Tome & Principe', 'SV': 'El Salvador', 'SX': 'Sint Maarten', 'SY': 'Syria', 'SZ': 'Eswatini (Swaziland)', 'TC': 'Turks and Caicos', 'TD': 'Chad', 'TF': 'French S. Terr.', 'TG': 'Togo', 'TH': 'Thailand', 'TJ': 'Tajikistan', 'TK': 'Tokelau', 'TL': 'East Timor', 'TM': 'Turkmenistan', 'TN': 'Tunisia', 'TO': 'Tonga', 'TR': 'Turkey', 'TT': 'Trinidad & Tobago', 'TV': 'Tuvalu', 'TW': 'Taiwan', 'TZ': 'Tanzania', 'UA': 'Ukraine', 'UG': 'Uganda', 'UM': 'US minor outlying islands', 'US': 'United States', 'UY': 'Uruguay', 'UZ': 'Uzbekistan', 'VA': 'Vatican City', 'VC': 'St Vincent', 'VE': 'Venezuela', 'VG': 'British Virgin Islands', 'VI': 'US Virgin Islands', 'VN': 'Vietnam', 'VU': 'Vanuatu', 'WF': 'Wallis & Futuna', 'WS': 'Samoa (western)', 'YE': 'Yemen', 'YT': 'Mayotte', 'ZA': 'South Africa', 'ZM': 'Zambia', 'ZW': 'Zimbabwe'}
+REGIONS={
+ 'Caribbean':'AG AI AW BB BQ BS CU CW DM DO GD GP HT JM KN KY LC MF MQ MS PR SX TC TT VC VG VI BL',
+ 'North America':'CA US MX BM GL PM BZ CR GT HN NI PA SV',
+ 'Central America':'BZ CR GT HN NI PA SV',
+ 'South America':'AR BO BR CL CO EC FK GF GY PE PY SR UY VE',
+ 'Europe':'AD AL AT AX BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM UA VA XK',
+ 'Africa':'AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RE RW SC SD SH SL SN SO SS ST SZ TD TG TN TZ UG YT ZA ZM ZW',
+ 'Asia':'AE AF AM AZ BD BH BN BT CC CN CX GE HK ID IL IN IO IQ IR JO JP KG KH KP KR KW KZ LA LB LK MM MN MO MV MY NP OM PH PK PS QA SA SG SY TH TJ TL TM TR TW UZ VN YE',
+ 'Middle East':'AE BH EG IL IQ IR JO KW LB OM PS QA SA SY TR YE',
+ 'Southeast Asia':'BN ID KH LA MM MY PH SG TH TL VN',
+ 'Oceania':'AS AU CK FJ FM GU KI MH MP NC NF NR NU NZ PF PG PN PW SB TK TO TV VU WF WS',
+ 'Antarctica':'AQ BV GS HM TF'}
+REGIONS['North America']+=' '+REGIONS['Caribbean']
+STATES=dict(zip('Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York State|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington State|West Virginia|Wisconsin|Wyoming'.split('|'),'AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split()))
+# Airport gateways, with area-level themes only. No prices or supplier claims.
+GUIDES={
+ 'CAI':('Cairo','Walk through historic Cairo and plan a separate day for the Giza pyramids.','history city culture pyramids','Cairo'),
+ 'SPX':('Giza','Build a day around the Giza Plateau and the Great Sphinx.','history culture pyramids','Giza'),
+ 'HRG':('Hurghada','Pair a Red Sea beach break with a reef excursion.','beach relaxation snorkeling diving','Hurghada'),
+ 'LXR':('Luxor','Explore Karnak Temple and the tombs on the west bank of the Nile.','history culture temples','Luxor'),
+ 'SSH':('Sharm El Sheikh','Explore Red Sea reefs and the beaches of the Sinai Peninsula.','beach snorkeling diving relaxation','Sharm El Sheikh'),
+ 'ASW':('Aswan','Plan a Nile boat ride and a visit to Philae.','history culture temples','Aswan'),
+ 'NAS':('Nassau','Spend time on Cable Beach and explore downtown Nassau.','beach family culture','Nassau'),
+ 'FPO':('Freeport','Explore Grand Bahama’s beaches and nature trails.','beach nature relaxation','Freeport, Grand Bahama'),
+ 'GGT':('George Town','Explore the Exuma coastline by boat.','beach relaxation','GGT'),
+ 'JFK':('New York City','Pair Manhattan museums with a neighborhood food walk.','city culture museums food','New York'),
+ 'MCO':('Orlando','Plan around the theme parks or the lakes of Central Florida.','parks family disney','Orlando'),
+ 'MIA':('Miami','Mix beach time with the Art Deco district.','beach nightlife city','Miami'),
+ 'SDQ':('Santo Domingo','Walk through the Colonial Zone and explore the waterfront.','city history culture','Santo Domingo'),
+ 'AUA':('Palm Beach','Enjoy Aruba’s western beaches and sunset walks.','beach romance relaxation','Aruba'),
+ 'KEF':('Reykjavík','Use the city as a base for excursions outside the city lights.','nature aurora','KEF'),
+ 'TOS':('Tromsø','Explore the fjords and plan a dark-sky excursion.','nature aurora','TOS'),
+ 'INN':('Innsbruck','Combine the historic center with mountain outings.','ski mountains adventure','INN'),
+ 'ZRH':('Zurich','Explore the lakeshore and the old town.','city culture','Zurich'),
+ 'CDG':('Paris','Pair museum visits with walks along the Seine.','romance city culture museums','Paris'),
+ 'FCO':('Rome','Explore ancient sites and neighborhood trattorias.','food culture history city','Rome'),
+ 'NRT':('Tokyo','Combine temple visits, markets and city walks.','food city culture','Tokyo'),
+ 'LHR':('London','Plan around museums, parks and West End shows.','city culture museums','London'),
+ 'HNL':('Honolulu','Combine Waikiki Beach and island day trips.','beach family','Honolulu'),
+ 'CUN':('Cancún','Balance Caribbean beach time with day trips.','beach relaxation family','Cancún'),
+ 'PUJ':('Punta Cana','Plan a beach stay on the eastern coast.','beach relaxation family','Punta Cana'),
+ 'MBJ':('Montego Bay','Spend time on Jamaica’s north coast.','beach relaxation','Montego Bay'),
+ 'PLS':('Providenciales','Explore Grace Bay and the coast.','beach relaxation','Providenciales'),
+ 'SJU':('San Juan','Explore Old San Juan and the Atlantic beaches.','beach city culture','San Juan'),
+ 'BCN':('Barcelona','Combine Modernist architecture with the waterfront.','city beach culture','Barcelona'),
+ 'JTR':('Santorini','Plan cliffside walks and caldera views.','romance views island','Santorini'),
+ 'YVR':('Vancouver','Explore forest trails and the waterfront.','nature adventure city','Vancouver'),
+ 'SYD':('Sydney','Combine harbor walks and ocean beaches.','city beach','Sydney'),
+ 'DXB':('Dubai','Compare the historic creek district with the coast.','city beach','Dubai'),
+ 'GIG':('Rio de Janeiro','Explore the coastline and mountain viewpoints.','city beach views','GIG'),
+ 'CPT':('Cape Town','Explore the coast and Table Mountain.','mountains nature beach','CPT')}

@@ -8,6 +8,7 @@ import flights
 import market
 import atlas
 import agency
+import discovery
 from destinations import directory, plans
 from services import contains_price, traveler_text
 import re
@@ -68,7 +69,7 @@ async def guard(request,forward):
             bucket.popleft()
         cap=6 if request.url.path in ('/api/login','/api/code','/api/verify','/api/ask','/api/upload') else 80
         if request.url.path=='/api/places':cap=20
-        if request.url.path=='/api/options':cap=10
+        if request.url.path in ('/api/options','/api/discover'):cap=10
         if DEMO and request.url.path=='/api/ask':
             cap=30
         if len(bucket)>=cap:
@@ -146,7 +147,7 @@ def view(s,w,run=None):
     w=scoped(s,w)
     email=s.get('email','')
     import geography
-    result=dict(airportIndex=len(geography.AIRPORTS),atlas=atlas.PATH.is_file(),geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],propertyPhotos=w['settings'].get('propertyPhotos',True),uploads=DEMO and w['settings']['uploads']),
+    result=dict(regions=[*discovery.COUNTRIES.values(),*discovery.REGIONS,*discovery.STATES],airportIndex=len(geography.AIRPORTS),atlas=atlas.PATH.is_file(),geoEnabled=bool(os.getenv('GEOAPIFY_KEY') and os.getenv('GEO_DAILY_CALLS','0')!='0'),locations=geography.suggestions(),push=push_key() if email else '',demo=DEMO,email=email,agent=s.get('agent',False),settings=dict(w['settings'],propertyPhotos=w['settings'].get('propertyPhotos',True),uploads=DEMO and w['settings']['uploads']),
                 slots=[slot for slot in w['slots'] if slot>now()[:16] and not any(t['slot']==slot for t in w['trips'])],
                 favorites=w['favorites'].get(email,[]),ai=any(enabled(k) for k in ('','BACKUP_')),
                 library=[visible(e) for e in public_records(w)],
@@ -293,7 +294,15 @@ def ask(r:Request,data:dict):
     with database() as run:
         s=session(run,r)
         library=[visible(e) for e in public_records(read(run,space(s)))]
-    result=intake(str(data.get('text',''))[:2000],library,data.get('brief'))
+    text=str(data.get('text',''))[:2000]
+    if discovery.unrelated(text):
+        return dict(fields={},reply='I help with travel plans. What would you like to explore?',refused=True)
+    name=discovery.mentioned(text)
+    simple=(name and discovery.norm(text) in (discovery.norm(name),'i wanna go to '+discovery.norm(name),'i want to go to '+discovery.norm(name))) or re.fullmatch(
+        r"(?:[$]?[0-9,]+k?(?: total| each| per person)?|[0-9]+ adults?|adults only|open|anywhere|(?:i (?:want to|wanna) go )?somewhere warm|(?:january|february|march|april|may|june|july|august|september|october|november|december)(?: 20[0-9]{2})?)",text.strip(),re.I)
+    result=dict(fields={},reply='',sources=[],provider='') if simple else intake(text,library,data.get('brief'))
+    if not result.get('refused'):
+        if name:result['fields']['destination']=name
     result['reply']=traveler_text(result['reply'])
     return result
 
@@ -302,7 +311,8 @@ def brief_data(data):
     b=data.get('brief')
     check(isinstance(b,dict),'Trip details required',422)
     b={k:str(b.get(k,''))[:1500].strip() for k in
-       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact','priority','rooms','seating','group','required','margin','strict','dateMode','duration','month')}
+       ('destination','start','end','party','ages','origin','preferences','style','budget','extras','link','loyalty','ranking','flexibility','purpose','contact','priority','rooms','seating','group','required','margin','strict','dateMode','duration','month','interests','objective','event','sport','avoid','domestic',
+        'accessible','dry','lowHumidity','minTemp','shortFlight','budgetBasis','conflict','advisorRooms')}
     try:
         if b['dateMode']=='Undecided':b['start']=b['end']=''
         assert_dates=b['dateMode']=='Undecided' or date.fromisoformat(b['end'])>date.fromisoformat(b['start'])>=date.today()
@@ -337,6 +347,7 @@ def brief_data(data):
     check(not ('Adults only' in b['required'] and 'Family friendly' in b['required']),'Choose one guest policy',422)
     if b['seating']=='On lap':
         check(sum(int(a)<2 for a in ages)<=int(b['party'])-len(ages),'Each lap infant needs an adult',422)
+    check(not b['minTemp'] or bool(re.fullmatch(r'-?\d{1,3}',b['minTemp'])),'Check the minimum temperature',422)
     if b['budget']:
         check(number(b['budget'])>0,'Use a positive budget or leave it open',422)
     return b
@@ -349,7 +360,8 @@ def places(r:Request,data:dict):
         s=session(run,r)
     query=str(data.get('query','')).strip()[:60]
     air=geography.airport_matches(query) if data.get('field') in ('origin','destination') else []
-    results=air if air and data.get('field')=='origin' else (geography.autocomplete(query)+air)[:6]
+    broad=discovery.names(query) if data.get('field')=='destination' else []
+    results=broad or (air if air and data.get('field')=='origin' else (geography.autocomplete(query)+air)[:6])
     results=list({o['label']:o for o in results}.values())
     if results:
         with database() as run:
@@ -368,6 +380,7 @@ def planner_input(r,data,run=None):
     for entry in recent.get('rows',[]):
         for field in ('origin','destination'):
             if entry['label']==b[field]:
+                if 'lat' not in entry or 'lon' not in entry:continue
                 b[field+'Location']=entry
                 if field=='destination' and str(entry.get('id','')).startswith('iata:'):
                     import geography
@@ -386,6 +399,28 @@ def planner_input(r,data,run=None):
                     b[field]=entry['codes'][0] if field=='origin' else ('Aruba' if entry['country']=='AW' else entry['city'])
     b['departureAirports']=flights.airports(b['origin'])
     return b
+
+
+@app.post('/api/discover')
+def discover(r:Request,data:dict):
+    with database() as run:
+        s=session(run,r)
+        w=read(run,space(s))
+        if data.get('early') is True:
+            raw=data.get('brief')
+            check(isinstance(raw,dict) and raw.get('destination'),'Enter a destination',422)
+            b=brief_data(dict(brief={**raw,'dateMode':'Undecided','origin':raw.get('origin') or 'Undecided',
+                     'party':raw.get('party') or 1,'ages':raw.get('ages') or 'Adults only'}))
+        else:b=planner_input(r,data,run)
+    result=discovery.discover(b,public_records(w),w['settings'].get('disabled',[]))
+    if data.get('early') is True:
+        result.pop('private')
+        return result
+    token=uid()
+    with database() as run:
+        write(run,'areas:'+r.cookies['sid'],dict(token=token,brief=b,areas=result.pop('private'),
+              message=result['message'],until=time.time()+3600))
+    return dict(result,token=token)
 
 
 @app.post('/api/options')
@@ -534,6 +569,14 @@ def command(r:Request,data:dict):
             choices=data.get('choices',[])
             check(isinstance(choices,list) and 1<=len(choices)<=15,'Choose a trip',422)
             t=inquiry(field('name',120),contact,planner_input(r,data,run),[str(x)[:200] for x in choices],field('phone',50),field('ref',50))
+            if field('areaToken'):
+                saved=read(run,'areas:'+r.cookies['sid'])
+                check(saved and saved['token']==field('areaToken') and saved['until']>time.time()
+                      and all(saved['brief'].get(k)==t['brief'].get(k) for k in saved['brief'] if k!='contact'),
+                      'Your trip changed or expired. Refresh your areas before sending.',409)
+                t['areas']=[a for title in dict.fromkeys(t['choices']) for a in saved['areas'] if a['title']==title]
+                check(t['choices']==['Custom vacation'] or len(t['areas'])==len(t['choices'])<=4,'Review selected areas.',422)
+                t['discoveryNote']=saved['message']
             search=read(run,'routes:'+s['space']) if field('snapshot') else None
             if search and search['id']==field('snapshot') and search['until']>time.time() and all(
                     search['brief'][k]==t['brief'][k] for k in ('party','budget','ages','start','end','extras')):

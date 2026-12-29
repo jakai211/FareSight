@@ -492,3 +492,14 @@ small.scheduleLine,.rateRow small.scheduleLine,.route small.scheduleLine{
 .tripFacts .scheduleLine{grid-template-columns:7em minmax(0,1fr);padding:8px 0;border-top:1px solid var(--line);font-size:.92rem}
 .tripFacts .scheduleLine span{white-space:pre-line;overflow-wrap:anywhere}
 @media(max-width:650px){.nextAction{align-items:stretch;flex-direction:column}.tripFacts .scheduleLine{grid-template-columns:6.4em minmax(0,1fr)}}
+
+.areas .resultCard{min-width:0;overflow-wrap:anywhere}
+.areaPhoto,.areaPlaceholder{aspect-ratio:16/9;width:100%;object-fit:cover}
+.areaPlaceholder{display:flex;align-items:center;justify-content:center;gap:10px;background:linear-gradient(130deg,#103b47,#087460);color:white;font:1.3rem var(--font)}
+.areaPlaceholder svg{transform:rotate(40deg)}
+.areaPage>.photo,.areaPage>.areaPlaceholder{max-width:620px;margin:20px auto;border-radius:18px}
+.areaBrief{border-top:1px solid var(--line);margin-top:16px;padding:14px 0;overflow-wrap:anywhere}
+.areas .tripButtons button{min-height:40px}
+.areas .tripButtons{margin-top:auto}
+.areas .resultCard:only-child{max-width:420px}
+@media(max-width:500px){.areas .tripButtons button{min-height:44px}.areas .tripBody h3{font-size:1.25rem}.areas .tripBody small{font-size:.84rem}}

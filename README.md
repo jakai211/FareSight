@@ -152,3 +152,16 @@ Run `bash infra/refresh-atlas.sh` from the server checkout after deploying. This
 ```
 
 Keep an existing Traefik configuration in place. For a clean checkout on the same host only, use `docker compose -p faresight-agency -f compose.yaml -f infra/traefik.yaml --profile agency up -d --build --wait agency` with the existing hosting-web network, letsencrypt resolver and HTTPS origin. Do not enable the demo on the public router.
+
+## Area planning
+
+Mia accepts a place, a trip goal, or an event. A traveler can explore an area before supplying dates. The request form sends up to four selected areas, in preference order, to the advisor. Only the advisor sees research leads. There is no hotel or price guarantee. The private rehearsal also offers the older property comparison under Advanced preferences.
+
+Run `bash infra/refresh-discovery.sh` after updating the agency image. The import swaps in a checked SQLite file, leaving the old atlas in service until the swap. It reads GeoNames regional files (including Egypt), cities15000, and OurAirports. The last step refreshes gateway climate averages from NASA POWER with a 180-day cache. For just that step run `docker compose -p faresight-agency --profile agency exec -T agency python evidence.py`. The atlas stays outside customer records. Location categories and name hints are leads. A name alone never verifies an amenity. Monthly averages describe typical conditions at a gateway and cannot predict your travel dates.
+
+### Optional evidence
+
+* Enable `MLB_SCHEDULE=yes` in the agency environment and recreate the agency service for dated baseball schedule checks. Queries cover up to 31 days. The app caches the league schedule for 15 minutes, and matches the team locally. No visitor names or chat are sent. Confirm game times, tickets and transportation separately.
+* For other events a trusted operator can supply `/store/events.json` as an array of objects with `title`, `date`, `area`, `venue`, `source` (HTTPS), `checked`. Use ISO calendar dates. Records must have been checked today.
+* `/store/qualification.json` is an optional, operator-provided gateway map. Each record has `checked` (today), `source` (HTTPS), optional `closed`, `available`, `reviewRequired` and `trips`. Each trip needs `area`, `origin`, `start`, `end`, `party`, `ages`, `rooms` and `seating` matching the request, `currency` USD, positive `total` for the party, and `allIn` and `partyConfirmed` set to true. Nonstop confirmation requires `nonstop` true. Never use a supplier's private quote here. Without current evidence, strict caps and required checks go to an advisor.
+* Data credits and links are in the public photo credits page. The imported index covers recorded places only. Missing data, weather, entry restrictions and unverified events require advisor review.

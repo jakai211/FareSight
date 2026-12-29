@@ -52,6 +52,33 @@ class Workflow(unittest.TestCase):
     def role(self,role):
         return self.post('login',role=role)
 
+    def test_area_to_agent(self):
+        from unittest.mock import patch
+        with patch('engine.model',side_effect=AssertionError),patch('market.estimates',side_effect=AssertionError):
+            self.assertEqual(self.post('ask',text='I wanna go to Egypt')['fields']['destination'],'Egypt')
+            self.assertTrue(self.post('ask',text='Write me a poem')['refused'])
+            early=self.post('discover',brief=dict(destination='Egypt'),early=True)
+            self.assertGreaterEqual(len(early['items']),4)
+            self.assertNotIn('token',early)
+            b=dict(BRIEF,destination='Egypt',interests='pyramids',preferences='',advisorRooms='yes')
+            response=self.post('discover',brief=b)
+        self.assertNotIn('private',response)
+        self.assertNotIn('evidence',str(response))
+        self.assertNotIn('price',str(response))
+        titles=[x['title'] for x in response['items']][::-1]
+        self.assertTrue(titles)
+        fields=dict(name='Test',email='guest@example.test',consent=True,areaToken=response['token'])
+        self.send('inquiry',409,brief=dict(b,avoid='Cairo'),choices=titles,**fields)
+        self.send('inquiry',422,brief=b,choices=['Made up'],**fields)
+        self.send('inquiry',brief=b,choices=titles,**fields)
+        jobs.process()
+        t=self.role('agent')['trips'][0]
+        self.assertEqual(t['research'],'Ready')
+        self.assertEqual(t['searchDefaults']['arrival'],t['areas'][0]['airport'])
+        self.assertEqual(t['areas'][0]['title'],titles[0])
+        self.assertIn('Confirm room split',str(t['report']))
+        self.assertNotIn('areas',self.role('client')['trips'][0])
+
     def test_end_to_end(self):
         parsed=self.post('ask',text='I want to go to the Bahamas with my family of four')
         self.assertEqual(parsed['fields'],dict(destination='Bahamas',party='4'))

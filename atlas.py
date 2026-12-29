@@ -13,9 +13,10 @@ from datetime import date
 from pathlib import Path
 
 PATH=Path(os.getenv('DATA_DIR','data'))/'atlas.sqlite'
-REGIONS='AW BS BB CW BQ SX MF BL AG AI DM GD GP JM KY KN LC MQ MS PR TC TT VC VG VI DO HT CU BM BZ CR PA MX CO BR AR CL PE UY EC US CA'
+REGIONS='AW BS BB CW BQ SX MF BL AG AI DM GD GP JM KY KN LC MQ MS PR TC TT VC VG VI DO HT CU BM BZ CR PA MX CO BR AR CL PE UY EC US CA EG'
 KINDS={'HTL':'hotel','RSRT':'resort','BCH':'beach','BCHS':'beach','REST':'restaurant',
-       'PRT':'port','HBR':'harbor','MUS':'museum','PRK':'park','ZOO':'zoo','ISL':'island'}
+       'PRT':'port','HBR':'harbor','MUS':'museum','PRK':'park','ADM1':'state','PPLX':'neighborhood','HSTS':'historic','RUIN':'historic','PYR':'historic',
+       'STDM':'stadium','AMTH':'theater','THTR':'theater','CSTL':'historic','MT':'mountain','ZOO':'zoo','ISL':'island'}
 
 def norm(s):
     return ' '.join(''.join(c for c in unicodedata.normalize('NFKD',s.casefold())
@@ -32,7 +33,7 @@ def records(rows,region):
         if -90<=lat<=90 and -180<=lon<=180:
             yield (r[0],norm(r[1]),r[1][:120],kind,region,r[10],lat,lon,int(r[14]) if r[14].isdigit() else 0,r[18])
 
-def build(db,airports,regions):
+def build(db,airports,regions,worldwide=None):
     db.execute('CREATE TABLE places(id TEXT PRIMARY KEY,key,name,kind,country,region,lat REAL,lon REAL,pop INTEGER,updated)')
     db.execute('CREATE TABLE airports(code TEXT PRIMARY KEY,key,name,country,lat REAL,lon REAL)')
     for a in airports:
@@ -42,12 +43,34 @@ def build(db,airports,regions):
         if -90<=lat<=90 and -180<=lon<=180:
             db.execute('INSERT OR IGNORE INTO airports VALUES(?,?,?,?,?,?)',(code,norm(a['municipality']),a['name'],a['iso_country'],lat,lon))
     if not db.execute('SELECT count(*) FROM airports').fetchone()[0]:raise ValueError('Empty airport file')
+    db.execute("CREATE TABLE features(id,tag,confidence)")
+    db.execute("CREATE TABLE aliases(key,id)")
+    def indexed(rows,region):
+        for row in rows:
+            for item in records([row],region):
+                yield item
+                db.execute("INSERT INTO features VALUES(?,?,?)",(item[0],item[3],"category"))
+                for pattern,tag in (("water park","waterpark"),("all inclusive","inclusive"),("beachfront","beachfront"),("vegan","vegan"),("vegetarian","vegetarian"),("adults only","adult"),("seafood","seafood"),("italian","italian"),("ski resort","ski")):
+                    if item[3] in ('hotel','restaurant','resort') and pattern in item[1].replace('-',' '):
+                        db.execute("INSERT INTO features VALUES(?,?,?)",(item[0],tag,"name only"))
+                if item[3] in ('city','island','state','neighborhood','historic'):
+                    variants={norm(v) for v in [row[2],*row[3].split(',')[:10]] if 3<=len(v)<=80}
+                    db.executemany('INSERT INTO aliases VALUES(?,?)',[(k,item[0]) for k in variants if k!=item[1]])
+    imported=set()
     for region,rows in regions:
+        imported.add(region)
         before=db.total_changes
-        db.executemany('INSERT OR IGNORE INTO places VALUES(?,?,?,?,?,?,?,?,?,?)',records(rows,region))
+        db.executemany('INSERT OR IGNORE INTO places VALUES(?,?,?,?,?,?,?,?,?,?)',indexed(rows,region))
         if db.total_changes==before:raise ValueError('Empty region '+region)
         db.commit()
-    for i,sql in enumerate(('places(kind,key)','places(kind,country,lat,lon)','airports(key)','airports(country,lat)')):
+    if worldwide is not None:
+        def cities():
+            for row in worldwide:
+                if len(row)==19 and row[8] not in imported and row[7] in ('PPL','PPLA','PPLA2','PPLC'):
+                    yield from indexed([row],row[8])
+        db.executemany('INSERT OR IGNORE INTO places VALUES(?,?,?,?,?,?,?,?,?,?)',cities())
+        db.commit()
+    for i,sql in enumerate(('features(id)','aliases(key)','places(key)','places(country,region,kind,pop)','places(kind,country,pop)','places(kind,key)','places(kind,country,lat,lon)','airports(key)','airports(country,lat)')):
         db.execute('CREATE INDEX idx'+str(i)+' ON '+sql)
     db.execute('CREATE TABLE stats AS SELECT kind,count(*) AS n FROM places GROUP BY kind')
     db.execute("INSERT INTO stats SELECT 'airport',count(*) FROM airports")
@@ -70,13 +93,19 @@ def regions(codes):
             with zipfile.ZipFile(f) as archive,archive.open(code+'.txt') as rows:
                 yield code,(line.decode().rstrip('\r\n').split('\t') for line in rows)
 
+def global_cities():
+    for f in download('https://download.geonames.org/export/dump/cities15000.zip'):
+        with zipfile.ZipFile(f) as archive,archive.open('cities15000.txt') as rows:
+            for line in rows:
+                yield line.decode().rstrip('\r\n').split('\t')
+
 def refresh(codes):
     PATH.parent.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory(dir=PATH.parent) as folder:
         tmp=Path(folder)/'build.sqlite'
         for f in download('https://davidmegginson.github.io/ourairports-data/airports.csv'):
             with closing(sqlite3.connect(tmp)) as db:
-                build(db,csv.DictReader(io.TextIOWrapper(f,encoding='utf-8-sig')),regions(codes))
+                build(db,csv.DictReader(io.TextIOWrapper(f,encoding='utf-8-sig')),regions(codes),global_cities())
                 if db.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise ValueError('Invalid index')
         tmp.replace(PATH)
     print(stats())

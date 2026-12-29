@@ -158,12 +158,14 @@ def intake(text, entries, brief=None):
     try:
         out=model('Return raw JSON with fields destination, origin, party (count), start, end (YYYY-MM-DD), '
                   'style (resort, cruise, hotel or adventure), budget and reply. Omit unknown or ambiguous values. '
-                  'Answer travel questions in reply. Do not recommend trips yet. Use current fields for context, return only explicit changes. Today is '+now()[:10],[text,trip_context(brief),sources],trace)
+                  'Return unrelated=true for non-travel requests. For event trips include event (team or event name) and sport. Never infer a venue from a team. '
+                  'Use a country as a valid destination. Do not choose a city within it. Answer travel questions in reply. Do not recommend trips yet. Use current fields for context, return only explicit changes. Today is '+now()[:10],[text,trip_context(brief),sources],trace)
         if out:
             data=json.loads(out)
+            if data.get('unrelated') is True:return dict(refused=True,fields={},reply='I help with travel. What kind of trip are you planning?')
             reply=str(data.pop('reply',''))
             fields.update({k:str(v)[:100] for k,v in data.items() if isinstance(v,(int,str)) and v and k in
-                           ('destination','origin','party','start','end','style','budget')})
+                           ('destination','origin','party','start','end','style','budget','event','sport')})
     except Exception:
         reply='AI is unavailable. You can continue with the trip form.'
     return dict(provider=trace[0] if trace else '',fields=fields,reply=reply or 'Check the details below. Exact dates and who’s traveling help us narrow down your options.',
@@ -172,17 +174,31 @@ def intake(text, entries, brief=None):
 
 def research(trip, state):
     brief=trip['brief']
+    import geography
+    if trip.get('areas'):
+        area=trip['areas'][0]['area']
+        brief=dict(brief,destination=area,location=geography.resolve(area))
     query=' '.join(map(str,brief.values()))
     from services import sources as live
     disabled=state['settings'].get('disabled',[])
     sources=live(brief,disabled)+retrieve([e for e in state['knowledge'] if e['style'].title() not in disabled],query,False)
     from services import public_records
     selected=[e for e in public_records(state) if e['title'] in trip['choices'] and e['style'].title() not in disabled]
+    if trip.get('areas'):
+        titles={name for a in trip['areas'] for name in a['evidence']}
+        selected=[e for e in public_records(state) if e['title'] in titles]
+        sources=[e for e in sources if e.get('destination')==brief['destination']]
     sources=selected+[e for e in sources if e not in selected]
     suppliers=sorted(state['suppliers'],key=lambda s:-len(words(query)&words(s['notes'])))
     lines=['Requested: '+', '.join(trip['choices']), 'Check occupancy, transfers, baggage, taxes, refund terms and insurance eligibility.',
            'Compare nearby airports and flexible dates only within traveler limits.',
            'Supplier checklist: '+(', '.join(s['title'] for s in suppliers) or 'Add your supplier accounts.')]
+    if trip.get('areas') or trip.get('discoveryNote'):
+        lines.extend(filter(None,[trip.get('discoveryNote'),brief.get('objective'),brief.get('event')]))
+        if brief.get('advisorRooms'):lines.append('Confirm room split with the party before quoting.')
+        for area in trip.get('areas',[]):
+            lines.append(' · '.join(filter(None,[area['title'],area['notes'],*area['checks']])))
+        lines.append('Verify entry eligibility, current advisories, local transport, seasonal opening and event dates.')
     prior=[x for x in state['trips'] if x['status']=='Completed' and x['brief']['destination'].casefold()==brief['destination'].casefold()]
     if prior:
         lines.append(f'{len(prior)} previous completed trips here. Recheck current terms before reuse.')
@@ -206,6 +222,7 @@ def research(trip, state):
         lines.append('Model unavailable. Local research only.')
     if 'Attractions' not in disabled:
         location=selected[0]['destination'] if selected else brief['destination']
+        if trip.get('areas'):location=trip['areas'][0]['title'].split(',')[0]
         sources.extend(dict(title=name,source='https://'+url,notes='Check dates, admission and access on the official site.',checked=now(),attraction=True)
                        for name,url in ATTRACTIONS.get(location,[]))
         sources.extend(travel_guides(location))

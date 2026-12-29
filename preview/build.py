@@ -7,6 +7,8 @@ from pathlib import Path
 repo=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(repo))
 from engine import catalog
+import discovery
+from destinations import directory
 from flights import AREAS,OFFSETS,ARRIVALS
 
 out=Path(sys.argv[1])
@@ -17,7 +19,9 @@ for f in (repo/'web').iterdir():
 source=(repo/'web/site.js').read_text()
 adapter=(repo/'preview/adapter.js').read_text()
 source=source[:source.index('async function api(')]+'const api=demo\n'+source[source.index('async function change('):]
-(out/'site.js').write_text('const flightData='+json.dumps(dict(areas=AREAS,offsets=OFFSETS,arrivals=ARRIVALS))+'\nconst demoRecords='+json.dumps(catalog())+'\n'+adapter+'\n'+source)
+areas=[dict(area=r['name'],destination=discovery.COUNTRIES.get(r['country']),gateway=r['code'],notes=r['note'],
+            photo=discovery.PHOTO.get(r['code'],''),verified=r['verified'],tags=r['tags']) for r in discovery.catalog(directory(),[])]
+(out/'site.js').write_text('const previewAreas='+json.dumps(areas,default=list)+'\nconst flightData='+json.dumps(dict(areas=AREAS,offsets=OFFSETS,arrivals=ARRIVALS))+'\nconst demoRecords='+json.dumps(catalog())+'\n'+adapter+'\n'+source)
 
 
 if len(sys.argv)>2:

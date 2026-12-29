@@ -10,6 +10,9 @@ CODES={'Midtown Manhattan': 'JFK,EWR,LGA', 'Chicago Loop': 'ORD,MDW', 'San Diego
 REGIONS={'Midtown Manhattan': 'US', 'Chicago Loop': 'US', 'San Diego Bayfront': 'US', 'Union Square': 'US', 'Logan Airport': 'US', 'New Orleans': 'US', 'LAX': 'US', 'Washington DC': 'US', 'Nassau': 'BS', 'Orlando': 'US', 'Miami Beach': 'US', 'San Juan': 'PR', 'Cancún': 'MX', 'Montego Bay': 'JM', 'Punta Cana': 'DO', 'Providenciales': 'TC', 'Palm Beach': 'AW', 'Myrtle Beach': 'US', 'Santorini': 'GR', 'Corfu': 'GR', 'Grindelwald': 'CH', 'Andermatt': 'CH', 'Tokyo': 'JP', 'Waikiki': 'US', 'London': 'GB', 'Paris': 'FR', 'Rome': 'IT', 'Barcelona': 'ES', 'Las Vegas Strip': 'US', 'Negril': 'JM', 'Kahului': 'US', 'Liberia': 'CR', 'Playa del Carmen': 'MX', 'Hamilton': 'BM'}
 # City centers for bounding public hotel searches. Coordinates are approximate.
 EXTRA={
+ 'Giza':('EG',30.01,31.21,'SPX,CAI'), 'Cairo':('EG',30.04,31.24,'CAI'),
+ 'Hurghada':('EG',27.25,33.81,'HRG'),'Luxor':('EG',25.69,32.64,'LXR'),
+ 'Sharm El Sheikh':('EG',27.92,34.33,'SSH'),'Aswan':('EG',24.09,32.90,'ASW'),
  'Freeport, Grand Bahama':('BS',26.53,-78.68,'FPO'),
  'Newark':('US',40.736,-74.173,'EWR,JFK,LGA'), 'Philadelphia':('US',39.95,-75.16,'PHL'),
  'Boston':('US',42.36,-71.06,'BOS'), 'Dallas':('US',32.78,-96.8,'DFW,DAL'),
@@ -43,6 +46,7 @@ ALIASES={**NEAR,'Union, NJ 07088':'Newark','Union NJ 07088':'Newark','Union New 
 KNOWN=set(','.join(CODES.values()).split(','))|{a for codes in AREAS.values() for a in codes}
 # Scheduled passenger airports from OurAirports. Keep explicit metro mappings first.
 AIRPORTS={}
+SUBDIVISIONS={}
 BY_CITY={}
 with Path(__file__).with_name('airports.tsv').open(encoding='utf8') as file:
     for line in file:
@@ -50,6 +54,7 @@ with Path(__file__).with_name('airports.tsv').open(encoding='utf8') as file:
         item=dict(city=city,country=region[:2],lat=float(lat),lon=float(lon),codes=[code],
                   label=f'{city}, {region} · {code}',id='iata:'+code)
         AIRPORTS[code]=item
+        SUBDIVISIONS[code]=region[3:]
         BY_CITY.setdefault(atlas.norm(city),[]).append(item)
 KNOWN.update(AIRPORTS)
 
@@ -62,6 +67,14 @@ def airport_matches(query):
 
 def resolve(area):
     key=area.casefold().strip()
+    if ',' in area:
+        city,code=map(str.strip,area.rsplit(',',1))
+        if len(code)==2:
+            base=resolve(city) if ',' not in city else None
+            if base and base['country']==code.upper():return base
+            matches=[x for x in BY_CITY.get(atlas.norm(city),[]) if x['country']==code.upper()]
+            if matches:return dict(matches[0],codes=[x['codes'][0] for x in matches][:3])
+
     if key in ('palm beach, aruba','aruba'): key='palm beach'
     name=next((a for a in [*CENTERS,*ALIASES] if a.casefold()==key),None)
     if not name:

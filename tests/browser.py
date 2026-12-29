@@ -43,6 +43,7 @@ def run(browser,width,check_range=False):
     page.locator('[name=dateMode]').select_option('Exact dates')
     expect(page.locator('[name=duration]')).not_to_be_visible()
     expect(page.locator('[name=loyalty]')).not_to_be_visible()
+    page.get_by_text('Room preferences (optional)',exact=True).click()
     button('Add Rooms')
     expect(page.locator('[name=rooms]')).to_have_value('2')
     button('Remove Rooms')
@@ -66,6 +67,9 @@ def run(browser,width,check_range=False):
     enter('start',str(date.today()+timedelta(days=90)))
     enter('end',str(date.today()+timedelta(days=97)))
     enter('budget','6000')
+    # Keep the full property/price regression path under the explicit demo-only control.
+    page.get_by_text('Advanced preferences',exact=True).click()
+    page.get_by_label('Practice property search').check()
     if check_range:
         def prices(route):
             response=route.fetch()
@@ -251,6 +255,45 @@ def verify_screen(browser,width):
     page.close()
 
 
+def area_flow(browser,width):
+    page=browser.new_page(viewport=dict(width=width,height=850),service_workers='block')
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(e))
+    page.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://127.0.0.1:8477/') else r.abort())
+    page.set_default_timeout(6000)
+    page.goto('http://127.0.0.1:8477/')
+    entry=page.get_by_label('Describe your vacation')
+    entry.fill('I wanna go to Egypt')
+    entry.press('Enter')
+    def button(name):
+        page.get_by_role('button',name=name,exact=True).first.click()
+    button('Explore areas first')
+    cards=page.locator('main .resultCard')
+    expect(cards).to_have_count(6)
+    expect(page.locator('main')).to_contain_text('Cairo')
+    expect(cards.first).not_to_contain_text('$')
+    button('Select area')
+    button('Edit details')
+    expect(page.locator('[name=destination]')).to_have_value('Egypt')
+    page.locator('[name=origin]').fill('Newark')
+    page.locator('[name=start]').fill(str(date.today()+timedelta(days=90)))
+    page.locator('[name=end]').fill(str(date.today()+timedelta(days=96)))
+    button('Find options')
+    expect(cards).to_have_count(6)
+    expect(page.locator('main')).to_contain_text('Selected')
+    button('Select area')
+    assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
+    button('Compare selected')
+    expect(page.locator('main .compare article')).to_have_count(2)
+    button('Send preferences (2)')
+    page.locator('[name=name]').fill('Trip rehearsal')
+    page.locator('[name=consent]').check()
+    button('Submit request')
+    button('Done')
+    assert not errors,errors
+    page.close()
+
+
 def suite(width):
     with tempfile.TemporaryDirectory() as folder:
         env=dict(os.environ,MODE='demo',DATA_DIR=folder,DATABASE_URL='',ORIGIN='',MODEL_URL='',RESEARCH_CONTACT='',SERPAPI_KEY='')
@@ -267,6 +310,7 @@ def suite(width):
                 run(browser,width)
                 run(browser,width,check_range=True)
                 verify_screen(browser,width)
+                area_flow(browser,width)
                 browser.close()
         finally:
             server.terminate()
