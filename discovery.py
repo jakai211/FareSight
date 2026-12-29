@@ -81,6 +81,7 @@ def catalog(library,disabled):
             rows.append(row)
         else:
             if 'Baha Mar' in x['title']:area='Cable Beach'
+            if area=='Freeport, Grand Bahama':area='Freeport'
             row=next((r for r in rows if norm(r['name'])==norm(area)),None)
             if not row:
                 loc=geo.resolve(area)
@@ -96,6 +97,13 @@ def catalog(library,disabled):
         row['verified'].append(tags)
         row['tags'].update(tags-{'adult','couples'})
         row['evidence'].append(x['title'])
+    # City centers are useful even before the optional regional index is installed.
+    for city,(country,lat,lon,codes) in geo.EXTRA.items():
+        code=codes.split(',')[0]
+        if code not in geo.AIRPORTS or any(row['code']==code for row in rows):continue
+        row=base(code)
+        row.update(name=city,center=geo.resolve(city),area=city,tags={'city'},major=10)
+        rows.append(row)
     return rows
 
 def names(q):
@@ -160,6 +168,8 @@ def locate(q,pool,b,correct=True):
                 existing['major']=12
         return rows,'' if rows else 'That region is recognized, but we need local coverage. Ask your advisor to research it.'
     parts=[norm(p) for p in k.split(',')]
+    if len(parts)==1 and k in ('springfield','portland','san jose','santiago','hamilton'):
+        return [],'Which state or country do you mean? Add it after the city.'
     cc=NAMES.get(parts[-1],parts[-1].upper()) if len(parts)>1 else None
     state=US.get(parts[-1]) if len(parts)>1 else None
     if state:cc='US'
@@ -178,6 +188,9 @@ def locate(q,pool,b,correct=True):
         return [local_area(m)],''
     loc=b.get('destinationLocation') or b.get('location') or geo.resolve(q)
     if not loc and cc:loc=geo.resolve(parts[0]+', '+cc)
+    if not loc and len(parts)==2:
+        state=state or (parts[1].upper() if parts[1].upper() in US.values() else None)
+        if state:loc=next((x for x in geo.BY_CITY.get(parts[0],[]) if x['country']=='US' and geo.SUBDIVISIONS[x['codes'][0]]==state),None)
     if loc:
         area=[r for r in pool if r['code'] in loc['codes']]
         if area:return area,''
@@ -261,6 +274,10 @@ def discover(b,library,disabled=()):
     avoid=[norm(x) for x in b.get('avoid','').split(',') if x.strip()]
     blocked=Counter()
     candidates=[]
+    # Use the per-traveler, per-night allowance for proximity weighting only.
+    # Distance cannot establish affordability or substitute for a fare.
+    allowance=float(b.get('budget') or 0)/max(1,int(b.get('party') or 1)*(nights or 1))
+    proximity=2 if allowance and nights and allowance<200 else 1
     for r in rows:
         tags=r['tags']
         code=r['code']
@@ -274,7 +291,7 @@ def discover(b,library,disabled=()):
         if profile_row.get('closed') is True or profile_row.get('available') is False:
             blocked['closed']+=1
             continue
-        if profile_row.get('reviewRequired') is True or (b.get('accessible')=='yes' and profile_row.get('accessible') is not True):
+        if profile_row.get('reviewRequired') is True or (b.get('accessible')=='yes' and (not rate or rate.get('accessible') is not True)):
             blocked['review']+=1
             continue
         if 'nonstop' in wanted and (not rate or rate.get('nonstop') is not True):
@@ -292,7 +309,7 @@ def discover(b,library,disabled=()):
                     continue
                 check.append('Budget needs a full group check' if not rate else 'May exceed your budget')
         distance=km(origin,r['center']) if origin and r['center'] else None
-        if distance and ((isopen and not events and nights and nights<=3 and distance>4300) or (b.get('shortFlight')=='yes' and distance>2600)):
+        if (distance is None and b.get('shortFlight')=='yes') or distance and ((isopen and not events and nights and nights<=3 and distance>4300) or (b.get('shortFlight')=='yes' and distance>2600)):
             blocked['distance']+=1
             continue
         seasonal=''
@@ -325,7 +342,7 @@ def discover(b,library,disabled=()):
         if any(w in wishes and w not in tags for w in ('ski','aurora','disney','pyramids')):continue
         if any(x in tags for x in avoid):continue
         if b.get('style')=='Adventure' and not tags&{'adventure','nature','mountains','diving','snorkeling'}:continue
-        score=30*r['guide']+r.get('major',0)+10*bool(rate)+min(5,len(r['verified']))-min(10,(distance or 0)/1400)
+        score=30*r['guide']+r.get('major',0)+10*bool(rate)+min(5,len(r['verified']))-proximity*min(10,(distance or 0)/1400)
         if high is not None and 'warm' in wishes:score+=15
         candidates.append((score,r,check,seasonal))
     # Bounded neighborhood work even for countries with hundreds of gateways.
@@ -346,6 +363,8 @@ def discover(b,library,disabled=()):
             desc=e['title']+' · '+e['date']+' · '+str(e.get('venue',''))+'. Confirm tickets and transport.'
         match=', '.join(sorted(overlaps|wanted-{'nonstop'})).replace('waterpark','water park').replace('inclusive','all-inclusive')
         if stay:check.append('Confirm property availability and access')
+        if 'inclusive' in wishes and 'inclusive' not in tags:check.append('All-inclusive stay unverified')
+        if 'waterpark' in wishes and 'waterpark' not in tags:check.append('Water park access unverified')
         if not r['guide'] and not landmarks:check.append('Local details need advisor review')
         area=r['area']
         title=name+', '+country
